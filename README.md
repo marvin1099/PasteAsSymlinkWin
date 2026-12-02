@@ -60,7 +60,7 @@ Requires [uv](https://docs.astral.sh/uv/) and Python 3.10+.
 
 1. Clone the repository:
    ```
-   git clone https://github.com/marvin1099/PasteAsSymlinkWin.git
+   git clone https://codeberg.org/marvin1099/PasteAsSymlinkWin.git
    cd PasteAsSymlinkWin
    ```
 2. Build. Easiest: double-click `build.bat`, it will build it automatically:
