@@ -1,4 +1,4 @@
-"""Configuration management for PasteAsSyslinkWin."""
+"""Configuration management for PasteAsSymlinkWin."""
 
 import configparser
 import os

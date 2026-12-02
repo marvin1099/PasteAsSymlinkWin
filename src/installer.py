@@ -87,9 +87,9 @@ class _InstallerDialog:
 
         self.root = tk.Tk()
         self.root.title(
-            "PasteAsSyslinkWin - Reinstall"
+            "PasteAsSymlinkWin - Reinstall"
             if reinstall_mode
-            else "PasteAsSyslinkWin - Settings"
+            else "PasteAsSymlinkWin - Settings"
         )
         self.root.resizable(False, False)
         self.root.protocol("WM_DELETE_WINDOW", self._on_cancel)
@@ -142,7 +142,7 @@ class _InstallerDialog:
 
         tk.Label(
             self.root,
-            text="Welcome! Configure PasteAsSyslinkWin.",
+            text="Welcome! Configure PasteAsSymlinkWin.",
             font=("Segoe UI", 11, "bold"),
         ).pack(pady=(12, 4))
 
@@ -357,7 +357,7 @@ class _InstallerDialog:
         path = self.path_var.get().strip()
         if not path:
             messagebox.showwarning(
-                "PasteAsSyslinkWin", "Please enter an installation folder.", parent=self.root
+                "PasteAsSymlinkWin", "Please enter an installation folder.", parent=self.root
             )
             return
         self.result = {
@@ -433,7 +433,7 @@ def _do_install(basename: str, cfg: dict) -> None:
             return
         _topmost_msgbox(
             "showerror",
-            "PasteAsSyslinkWin",
+            "PasteAsSymlinkWin",
             f"Cannot write to: {install_dir}\n"
             "Please run as administrator or choose a different folder.",
         )
@@ -528,7 +528,7 @@ def run_installer(basename: str, *, reinstall: bool = False) -> None:
         else:
             _topmost_msgbox(
                 "showinfo",
-                "PasteAsSyslinkWin",
+                "PasteAsSymlinkWin",
                 "No existing installation found to uninstall.",
             )
         sys.exit(0)
@@ -540,7 +540,7 @@ def run_installer(basename: str, *, reinstall: bool = False) -> None:
 
     _topmost_msgbox(
         "showinfo",
-        "PasteAsSyslinkWin",
+        "PasteAsSymlinkWin",
         f"Installation complete!\n\nInstalled to: {cfg['install_dir']}\n"
         f"{'(All users)' if cfg['all_users'] else '(Current user)'}",
     )
@@ -781,7 +781,7 @@ def run_uninstaller(
     if quiet:
         print("Uninstallation complete!")
     else:
-        _topmost_msgbox("showinfo", "PasteAsSyslinkWin", "Uninstallation complete!")
+        _topmost_msgbox("showinfo", "PasteAsSymlinkWin", "Uninstallation complete!")
 
 
 def _schedule_self_delete(install_dir: str, exe_paths: list[str]) -> None:

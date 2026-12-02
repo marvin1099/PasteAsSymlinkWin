@@ -21,14 +21,14 @@ def add_uninstall_entry(
     prefix = command or f'"{exe_path}"'
     try:
         key = winreg.CreateKeyEx(hive, subkey, 0, winreg.KEY_ALL_ACCESS)
-        winreg.SetValueEx(key, "DisplayName", 0, winreg.REG_SZ, "PasteAsSyslinkWin")
+        winreg.SetValueEx(key, "DisplayName", 0, winreg.REG_SZ, "PasteAsSymlinkWin")
         winreg.SetValueEx(key, "DisplayIcon", 0, winreg.REG_SZ, icon)
         winreg.SetValueEx(key, "DisplayVersion", 0, winreg.REG_SZ, "0.12")
         winreg.SetValueEx(key, "EstimatedSize", 0, winreg.REG_DWORD, 5000)
         winreg.SetValueEx(key, "InstallLocation", 0, winreg.REG_SZ, install_dir)
         winreg.SetValueEx(key, "NoModify", 0, winreg.REG_DWORD, 1)
         winreg.SetValueEx(key, "NoRepair", 0, winreg.REG_DWORD, 1)
-        winreg.SetValueEx(key, "Publisher", 0, winreg.REG_SZ, "PasteAsSyslinkWin")
+        winreg.SetValueEx(key, "Publisher", 0, winreg.REG_SZ, "PasteAsSymlinkWin")
         uninstall_cmd = f"{prefix} /uninstall"
         winreg.SetValueEx(key, "UninstallString", 0, winreg.REG_SZ, uninstall_cmd)
         quiet_cmd = f"{prefix} /uninstall /nogui"

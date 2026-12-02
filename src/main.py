@@ -1,4 +1,4 @@
-"""PasteAsSyslinkWin - Main entry point.
+"""PasteAsSymlinkWin - Main entry point.
 
 A CLI tool and context menu integration for creating symlinks
 by copying files/folders and pasting them as symlinks.
@@ -58,7 +58,7 @@ def get_install_dir() -> str:
     return script_dir
 
 
-HELP_TEXT = """PasteAsSyslinkWin - Usage:
+HELP_TEXT = """PasteAsSymlinkWin - Usage:
   mklinktool [/flags] [paths...]   Create symlinks from clipboard
   mklinktool /resetconfig            Remove config
   mklinktool /reconfigure            Remove config and re-run setup
@@ -376,7 +376,7 @@ def _show_error(title: str, msg: str) -> None:
     root = tk.Tk()
     root.withdraw()
     root.attributes("-topmost", True)
-    messagebox.showerror(f"PasteAsSyslinkWin - {title}", msg, parent=root)
+    messagebox.showerror(f"PasteAsSymlinkWin - {title}", msg, parent=root)
     root.destroy()
 
 

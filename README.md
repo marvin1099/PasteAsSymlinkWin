@@ -1,4 +1,4 @@
-# PasteAsSyslinkWin
+# PasteAsSymlinkWin
 
 Copy files or folders and paste them as symlinks, hardlinks, or junctions  
 via the right-click context menu or from the command line.
@@ -10,7 +10,7 @@ This is a personal tool I wanted and I'm sharing it in case it's useful to other
 
 When you select files or folders in Explorer and press `Ctrl+C`,  
 Windows puts their paths (HDROP) on the clipboard.  
-PasteAsSyslinkWin reads those paths and creates symlinks at the destination folder using Windows `mklink`.
+PasteAsSymlinkWin reads those paths and creates symlinks at the destination folder using Windows `mklink`.
 
 Because creating symlinks normally requires administrator privileges on Windows,  
 the tool uses a **Windows Task Scheduler rule** to elevate itself automatically  
@@ -60,8 +60,8 @@ Requires [uv](https://docs.astral.sh/uv/) and Python 3.10+.
 
 1. Clone the repository:
    ```
-   git clone https://codeberg.org/marvin1099/PasteAsSyslinkWin.git
-   cd PasteAsSyslinkWin
+   git clone https://github.com/marvin1099/PasteAsSymlinkWin.git
+   cd PasteAsSymlinkWin
    ```
 2. Build. Easiest: double-click `build.bat`, it will build it automatically:
    ```
@@ -194,7 +194,7 @@ allusers = False
 
 ## Uninstalling
 
-Use **Settings > Apps > PasteAsSyslinkWin > Uninstall**, or run
+Use **Settings > Apps > PasteAsSymlinkWin > Uninstall**, or run
 `mklinktool-setup.exe /uninstall` (`/nogui` to skip prompts). This removes
 the context menu entry, Task Scheduler rule, PATH entry, config files, and
 the installed files themselves. `mklinktool /uninstall` delegates to the

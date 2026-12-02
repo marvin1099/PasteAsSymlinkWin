@@ -75,7 +75,7 @@ def create_task(basename: str, exe_path: str, arguments: str = "") -> bool:
 <?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
-    <Description>PasteAsSyslinkWin privilege elevation</Description>
+    <Description>PasteAsSymlinkWin privilege elevation</Description>
   </RegistrationInfo>
   <Triggers />
   <Principals>

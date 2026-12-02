@@ -20,7 +20,7 @@ from src import writeback
 
 BASENAME = "mklinktool"
 
-SETUP_HELP = """PasteAsSyslinkWin Setup - Usage:
+SETUP_HELP = """PasteAsSymlinkWin Setup - Usage:
   mklinktool-setup.exe                   Interactive install wizard
   mklinktool-setup.exe /nogui            Silent install (current user)
   mklinktool-setup.exe /noguiall         Silent install (all users, admin)
@@ -125,7 +125,7 @@ def main() -> None:
 
             _topmost_msgbox(
                 "showerror",
-                "PasteAsSyslinkWin Setup",
+                "PasteAsSymlinkWin Setup",
                 f"{e}",
             )
         code = 1
