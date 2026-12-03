@@ -4,6 +4,7 @@ import base64
 import os
 import subprocess
 import threading
+import xml.etree.ElementTree as ET
 
 from src import task_scheduler
 
@@ -43,22 +44,46 @@ def _powershell_script(argv):
 
 def test_create_task_action_is_wscript_with_launcher(monkeypatch, tmp_path):
     captured = _isolate(monkeypatch, tmp_path)
-    exe = tmp_path / "PasteAsSymlinkWin.exe"
+    install_dir = tmp_path / "Program Files" / "PasteAsSymlinkWin"
+    install_dir.mkdir(parents=True)
+    exe = install_dir / "PasteAsSymlinkWin.exe"
+    exe.write_bytes(b"MZ")
     assert task_scheduler.create_task("testtool", str(exe)) is True
 
     xml = captured["xml"]
     assert f"<Command>{_wscript()}</Command>" in xml
-    launcher = os.path.join(str(tmp_path), "testtool_hidden.vbs")
+    launcher = os.path.join(str(install_dir), "testtool-elevation.vbs")
     assert f'"{launcher}" "{exe}"' in xml
+    assert '/taskwriteback "$(Arg0)"' in xml
+    assert "<MultipleInstancesPolicy>Queue</MultipleInstancesPolicy>" in xml
     assert "<Hidden>true</Hidden>" in xml
-    assert (tmp_path / "testtool_hidden.vbs").is_file()
+    assert (install_dir / "testtool-elevation.vbs").is_file()
+    acl_script = next(
+        _powershell_script(argv)
+        for argv in captured["calls"]
+        if "-EncodedCommand" in argv
+    )
+    assert "SetSecurityDescriptor" in acl_script
+    assert "(A;;FRFX;;;BU)" in acl_script
+    root = ET.fromstring(xml)
+    ns = {"task": "http://schemas.microsoft.com/windows/2004/02/mit/task"}
+    principal = root.find("task:Principals/task:Principal", ns)
+    actions = root.find("task:Actions", ns)
+    assert principal is not None
+    assert actions is not None
+    assert principal.attrib["id"] == actions.attrib["Context"]
 
 
 def test_create_task_passes_source_arguments(monkeypatch, tmp_path):
     captured = _isolate(monkeypatch, tmp_path)
-    task_scheduler.create_task("testtool", "python.exe", '"C:\\repo\\src\\main.py"')
+    exe = tmp_path / "python.exe"
+    script = tmp_path / "src" / "main.py"
+    exe.write_bytes(b"MZ")
+    script.parent.mkdir()
+    script.write_text("", encoding="utf-8")
+    task_scheduler.create_task("testtool", str(exe), f'"{script}"')
     xml = captured["xml"]
-    assert '"python.exe" "C:\\repo\\src\\main.py"' in xml
+    assert f'"{exe}" "{script}"' in xml
 
 
 def test_run_task_refuses_missing_protected_launcher(monkeypatch, tmp_path):
@@ -168,6 +193,7 @@ def test_delete_task_removes_launcher(monkeypatch, tmp_path):
 def test_create_task_cleans_up_xml(monkeypatch, tmp_path):
     _isolate(monkeypatch, tmp_path)
     exe = tmp_path / "PasteAsSymlinkWin.exe"
+    exe.write_bytes(b"MZ")
     task_scheduler.create_task("testtool", str(exe))
     assert not (tmp_path / "testtool_task.xml").exists()
 
@@ -175,6 +201,7 @@ def test_create_task_cleans_up_xml(monkeypatch, tmp_path):
 def test_launcher_xml_escapes_special_chars(monkeypatch, tmp_path):
     captured = _isolate(monkeypatch, tmp_path)
     exe = tmp_path / "my tool&co.exe"
+    exe.write_bytes(b"MZ")
     task_scheduler.create_task("testtool", str(exe))
     assert "my tool&amp;co.exe" in captured["xml"]
 
