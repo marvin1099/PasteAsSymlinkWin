@@ -1,231 +1,141 @@
 # PasteAsSymlinkWin
 
-Copy files or folders and paste them as symlinks, hardlinks, or junctions  
-via the right-click context menu or from the command line.
-
-AI was used heavily during development, with human review and testing of all code.  
-This is a personal tool I wanted and I'm sharing it in case it's useful to others.
-
-## How It Works
-
-When you select files or folders in Explorer and press `Ctrl+C`,  
-Windows puts their paths (HDROP) on the clipboard.  
-PasteAsSymlinkWin reads those paths and creates symlinks at the destination folder using Windows `mklink`.
-
-Because creating symlinks normally requires administrator privileges on Windows,  
-the tool uses a **Windows Task Scheduler rule** to elevate itself automatically  
-without showing a UAC prompt on every paste. If Task Scheduler is not available,  
-it falls back to a standard UAC prompt.
-
-To keep this silent elevation safe, the tool uses a **write challenge** before elevating,  
-the current (non-elevated) process writes a temporary probe file inside the destination folder.  
-The elevated process only proceeds if it can verify that file,  
-proving the caller genuinely had write access to the target.  
-If the destination is not writable, no probe can be created  
-and the tool instead requires an explicit UAC prompt.  
-This prevents unprivileged callers from pointing the silent elevator at protected system folders.  
-Probe files are removed automatically after the operation (or by the elevated process as cleanup).  
+Create file and directory symlinks, hard links, or junctions from Windows
+Explorer or the command line.
 
 ## Features
 
-- **Right-click context menu** ("Create Symlinks Here") for Windows 10 and 11 (show more menu)
-- **CLI tool** for scripting and batch operations
-- **Clipboard integration** copy files in Explorer, paste as symlinks
-- **Auto-elevation** via Task Scheduler, no repeated UAC prompts
-- **Conflict resolution** dialog to overwrite, rename, or skip when a file exists
-- **File symlinks, hardlinks, directory symlinks, and junctions** all supported
-- **Wildcard/glob support** patterns like `C:\*\*.txt` expand through subdirectories (if enabled)
-- **User or All Users install** per-user install to `%LOCALAPPDATA%`, system-wide to `Program Files`
+- Explorer context-menu action: **Create Symlinks Here**
+- Reads copied file paths from the clipboard; it does not replace or clear them
+- CLI flags for symlinks, hard links, junctions, and wildcard matches
+- Optional on-demand Task Scheduler elevation, with a UAC fallback
+- Conflict dialog to overwrite, rename, or skip existing destinations
+- Per-user or all-users installation
 
-## Installation
+Links are created with Windows APIs rather than spawning `mklink` for each
+item. Hard links require the source and destination to be on the same volume.
 
-### Option 1: Download the prebuilt release (recommended)
+## Install
 
-Download **`mklinktool-setup.exe`** from the Releases page and run it: the
-wizard installs (or repairs) everything — tool files, context menu, Task
-Scheduler rule, PATH entry, uninstall entry in Windows Settings. Also
-available silently: `mklinktool-setup.exe /nogui` (current user),
-`/noguiall` (all users), `/repair` (re-install keeping your settings),
-`/uninstall /nogui`.
+Download and run **`mklinktool-setup.exe`** from the
+[Releases page](https://codeberg.org/marvin1099/PasteAsSymlinkWin/releases).
+The wizard can install for the current user or all users and configure the
+context menu, PATH, and Task Scheduler elevation.
 
-Only the installer is published — the build also produces a portable
-`mklinktool.zip`, but the tool needs the registrations (context menu,
-PATH, Task Scheduler, config) that only the installer sets up, so a
-standalone zip would not be usable effectively. It can be built from
-source below if you want to try it.
+The setup executable also supports:
 
-### Option 2: Build from source
+| Command | Action |
+| --- | --- |
+| *(no flags)* | Open the install/repair wizard |
+| `/nogui` | Install for the current user |
+| `/noguiall` | Install for all users (administrator required) |
+| `/repair` | Repair the existing installation and keep its settings |
+| `/uninstall` | Uninstall with confirmation |
+| `/uninstall /nogui` | Uninstall without prompts |
 
-Requires [uv](https://docs.astral.sh/uv/) and Python 3.10+.
+## Use from Explorer
 
-1. Clone the repository:
-   ```
-   git clone https://codeberg.org/marvin1099/PasteAsSymlinkWin.git
-   cd PasteAsSymlinkWin
-   ```
-2. Build. Easiest: double-click `build.bat`, it will build it automatically:
-   ```
-   build.bat
-   ```
-   To build and immediately run the installer (opens the setup GUI),
-   double-click `build-run.bat` instead.
+Copy files or folders in Explorer with **Ctrl+C**, then right-click the
+destination folder and choose **Create Symlinks Here**. On Windows 11, this
+classic context-menu item is under **Show more options** (or **Shift+F10**).
 
-   If you prefer to run the steps manually (also requires 1.), run them in this order:
-   ```
-   uv sync
-   uv run build.py
-   ```
-   (or `uv run build.py --run` to also launch the setup executable afterwards).
-3. Three artifacts are created in `dist\`:
-   - `mklinktool\` — the tool (executable plus `_internal` bundle) with a
-     `mklinktool.bat` shim next to it for cmd/PowerShell
-   - `mklinktool-setup.exe` — the standalone installer (carries the tool
-     bundle inside, copies it into place)
-   - `mklinktool.zip` — the portable bundle for releases
+The app reads Explorer's copied paths and creates links in the destination.
+It also accepts newline-separated paths copied as text.
 
-## Usage
+## Command line
 
-### Context Menu (Recommended)
+With **Add to PATH** enabled, run:
 
-After installation, right-click any folder in Explorer and select **"Create Symlinks Here"**.  
-The tool will read any files you have copied to the clipboard and create symlinks in that folder.
-
-- **Windows 10**: the entry appears directly in the context menu
-- **Windows 11**: the entry appears under "Show more options" (Shift+F10)  
-  the modern context menu only shows shell-extension items, which requires a DLL (not used)
-
-### Command Line
-
-After installation (with *Add to PATH* enabled),  
-the `mklinktool` command is available from the command line:
-
-```
-mklinktool [/flags] C:\source\* C:\destination
+```bat
+mklinktool [/flags] <source>... <destination>
 ```
 
-**Commands (tool):**
+The last path is the destination folder; earlier paths are sources. Quote paths
+that contain spaces.
 
-| Command | Description |
-|---------|-------------|
-| `/resetconfig` | Remove config only |
-| `/reconfigure` | Remove config and open the setup wizard |
-| `/install` | Open the setup wizard (installs/repairs) |
-| `/uninstall` | Delegate uninstall to the setup executable |
-| `/adminfree` | Skip admin-needing operations instead of elevating |
-| `/help`, `/?` | Show this help |
+| Flag | Operation |
+| --- | --- |
+| `/f` | File symlink |
+| `/h` | File hard link |
+| `/d` | Directory symlink |
+| `/j` | Directory junction |
+| `/w` | Process every wildcard match |
+| `/m` | Process only the first wildcard match |
+| `/clip` | Add clipboard paths to the command-line sources |
+| `/noclip` | Do not read the clipboard |
+| `/adminfree` | Skip operations configured to require elevation |
+| `/help`, `/?` | Show help |
 
-**Commands (mklinktool-setup.exe):**
+Installed defaults are file symlinks and directory junctions. An explicit
+operation flag overrides the corresponding default.
 
-| Command | Description |
-|---------|-------------|
-| *(no flags)* | Interactive install/repair wizard |
-| `/nogui` | Silent install to the current user |
-| `/noguiall` | Silent install for all users (admin) |
-| `/repair` | Re-copy tool files and re-register, keep settings |
-| `/uninstall` | Uninstall (asks for confirmation) |
-| `/uninstall /nogui` | Uninstall silently |
+Clipboard rules:
 
-**Symlink flags:**
+- With two or more paths, the clipboard is ignored unless `/clip` is set.
+- With one path, it is the destination and the clipboard supplies the sources.
+- Use `/noclip` to disable clipboard input.
 
-| Flag | Description |
-|------|-------------|
-| `/f` | File symlink (mklink default, no flag needed) |
-| `/d` | Directory symlink (`mklink /d`) |
-| `/h` | File hard link (`mklink /h`) |
-| `/j` | Directory junction (`mklink /j`) |
-| `/w` | Enable wildcard loop expansion |
-| `/m` | Disable wildcard loop expansion |
+Examples:
 
-**Clipboard control:**
-
-| Flag | Description |
-|------|-------------|
-| `/clip` | Force include clipboard as additional sources |
-| `/noclip` | Disable clipboard entirely |
-
-File sources use `/f` (symlink) or `/h` (hard link).  
-Folder sources use `/d` (directory symlink) or `/j` (junction).
-
-**Path logic:** the last argument is always the destination folder.  
-All other arguments are source paths.  
-The clipboard is only used as a source, never as the destination.  
-With 2+ arguments the clipboard is ignored unless `/clip` is set.  
-With a single argument the clipboard provides the sources (disable with `/noclip`).
-
-**Examples:**
-
-```
-mklinktool /w /h C:\source\*.txt C:\dest
-```
-Create file hard links for all `.txt` files.
-
-```
-mklinktool /j C:\source\subfolder C:\dest
-```
-Create a directory junction to the folder.
-
-```
-mklinktool /f /j C:\dest
-```
-Read from clipboard; create file symlinks and folder junctions.
-
-## Configuration
-
-The installed tool stores its settings in `mklinktool.conf` alongside the
-executable (written by the installer). The portable build runs with the
-defaults below and never writes a config:
-
-```ini
-[settings]
-task = True
-wildcardloops = False
-scriptdefaultfileoptions = /f
-scriptdefaultfolderoptions = /j
-adminfileoptions = /f /h
-adminfolderoptions = /d
-allusers = False
+```bat
+mklinktool /w /h "C:\source\*.txt" "C:\destination"
+mklinktool /d "C:\source\folder" "C:\destination"
+mklinktool /f /j "C:\destination"
 ```
 
-- **task**: Use Task Scheduler for auto-elevation
-- **wildcardloops**: Expand wildcards through subdirectories by default
-- **scriptdefaultfileopts / folderopts**: Default link types for CLI use
-- **adminfileopts / folderopts**: Which operations require admin elevation
-- **allusers**: Whether the tool was installed for all users
+The third example uses clipboard paths to create file symlinks and directory
+junctions in the destination.
 
-## Uninstalling
+The installed tool also accepts `/resetconfig`, `/reconfigure`, `/install`,
+and `/uninstall`. These delegate setup actions to `mklinktool-setup.exe`.
 
-Use **Settings > Apps > PasteAsSymlinkWin > Uninstall**, or run
-`mklinktool-setup.exe /uninstall` (`/nogui` to skip prompts). This removes
-the context menu entry, Task Scheduler rule, PATH entry, config files, and
-the installed files themselves. `mklinktool /uninstall` delegates to the
-setup executable when it is installed.
+## Elevation
 
-## Project Structure
+Creating symlinks may require administrator privileges unless Windows
+Developer Mode or policy permits unprivileged symlink creation. Junctions do
+not require that privilege; hard links instead require a writable destination
+and a same-volume source.
 
+When enabled, the installer registers an on-demand scheduled task to perform
+configured elevated operations without a UAC prompt on every paste. Before
+using that silent path, the caller must prove it can write to the destination.
+If the task is unavailable or that check cannot be verified, the app uses the
+normal UAC prompt instead.
+
+## Portable bundle
+
+`mklinktool.zip` contains the CLI executable bundle and a batch shim. It can
+run without installation, but does not register the context menu, PATH entry,
+configuration, or its own elevation task. Use the installer for Explorer
+integration and configured elevation.
+
+## Build from source
+
+Build on Windows 10 or 11 with Python 3.10+ and [uv](https://docs.astral.sh/uv/):
+
+```bat
+git clone https://codeberg.org/marvin1099/PasteAsSymlinkWin.git
+cd PasteAsSymlinkWin
+build.bat
 ```
-build.py           Build script (run: uv sync ; then: uv run build.py)
-build.bat          Build only — double-click entry point
-build-run.bat      Build and run — double-click entry point
-src/
-  main.py               Tool entry point (runtime only - never installs itself)
-  setup_main.py         mklinktool-setup.exe entry (install/repair/uninstall)
-  cli.py                Flag parsing
-  config.py             INI configuration
-  clipboard.py          HDROP + text clipboard via Windows API
-  elevation.py          Task Scheduler auto-elevation + UAC fallback
-  task_scheduler.py     schtasks create/check/run/delete + args IPC
-  context_menu.py       Classic context menu registry entries
-  installer.py          Install wizard + installer core (payload copy, repair)
-  path_env.py           PATH management via registry
-  pathresolver.py       Glob/wildcard path resolution
-  symlink_ops.py        mklink execution + conflict dialog
-  uninstall_registry.py Registry cleanup for uninstall
-  writeback.py          Writeback socket + console hiding for elevated children
+
+`build-run.bat` builds and launches the setup wizard. Alternatively:
+
+```bat
+uv sync
+uv run build.py
 ```
 
-## Requirements
+The build produces `dist\mklinktool\`, `dist\mklinktool-setup.exe`, and
+`dist\mklinktool.zip`.
 
-- Windows 10 or 11
-- Python 3.10+ and [uv](https://docs.astral.sh/uv/) (only when building from source)
-- Administrator privileges for file symlinks and hardlinks to protected directories
-  (junctions do not require elevation)
+## Configuration and removal
+
+The installer stores `mklinktool.conf` alongside the installed executable.
+Use **Settings → Apps → PasteAsSymlinkWin → Uninstall**, or run
+`mklinktool-setup.exe /uninstall`. Uninstall removes the registered context
+menu, scheduled task, PATH entry, configuration, and installed files.
+
+## License
+
+[AGPL-3.0-only](LICENSE)
