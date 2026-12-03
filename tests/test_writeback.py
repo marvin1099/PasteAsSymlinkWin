@@ -92,6 +92,7 @@ def test_activate_child_returns_none_without_flag(monkeypatch):
 
 
 def test_activate_child_receives_args_from_port_file(monkeypatch, tmp_path):
+    monkeypatch.setattr(writeback, "_silent", False)
     monkeypatch.setattr("tempfile.gettempdir", lambda: str(tmp_path))
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     srv.bind(("127.0.0.1", 0))
@@ -105,7 +106,7 @@ def test_activate_child_receives_args_from_port_file(monkeypatch, tmp_path):
         conn, _ = srv.accept()
         reader = _LineReader(conn)
         assert reader.read()["type"] == "start"
-        conn.sendall(b'{"type":"args","args":["/f","dest"]}\n')
+        conn.sendall(b'{"type":"args","args":["/f","dest"],"silent":true}\n')
         assert reader.read()["type"] == "finished"
         conn.close()
 
@@ -115,6 +116,7 @@ def test_activate_child_receives_args_from_port_file(monkeypatch, tmp_path):
     handle = writeback.activate_child("mklinktool")
     assert handle is not None
     assert writeback.child_args() == ["/f", "dest"]
+    assert writeback.is_silent() is True
     assert isinstance(sys.stdout, writeback._SocketStream)
     handle.finish(0)
     t.join(5)
@@ -163,7 +165,11 @@ def test_run_writeback_parent_sends_args(capsys):
 
     code = writeback.run_writeback_parent(launch, ["/f", "dest path"])
     assert code == 0
-    assert received["args"] == {"type": "args", "args": ["/f", "dest path"]}
+    assert received["args"] == {
+        "type": "args",
+        "args": ["/f", "dest path"],
+        "silent": False,
+    }
 
 
 def test_run_writeback_parent_relays_output_and_code(capsys):

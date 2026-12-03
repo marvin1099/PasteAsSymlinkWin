@@ -121,8 +121,8 @@ def _port_from_file(basename: str) -> int | None:
         return None
 
 
-def _recv_args(sock: socket.socket) -> list[str] | None:
-    """Read the parent's args message, blocking up to ``_ARGS_TIMEOUT``."""
+def _recv_args(sock: socket.socket) -> tuple[list[str], bool] | None:
+    """Read the parent's args and silent-mode flag, with an ``_ARGS_TIMEOUT``."""
     sock.settimeout(_ARGS_TIMEOUT)
     buf = ""
     try:
@@ -140,7 +140,7 @@ def _recv_args(sock: socket.socket) -> list[str] | None:
                 except ValueError:
                     continue
                 if msg.get("type") == "args":
-                    return list(msg.get("args") or [])
+                    return list(msg.get("args") or []), bool(msg.get("silent", False))
     except OSError:
         return None
 
@@ -158,7 +158,7 @@ def activate_child(basename: str) -> ChildWriteback | None:
     the marker file), the real arguments arrive over the socket instead of a
     temp args file.
     """
-    global _child_args
+    global _child_args, _silent
     from_file = False
     port = _extract_from_args(sys.argv)
     if port is None:
@@ -172,10 +172,11 @@ def activate_child(basename: str) -> ChildWriteback | None:
         return None
     _send(sock, {"type": "start", "pid": os.getpid()})
     if from_file:
-        args = _recv_args(sock)
-        if args is None:
+        received = _recv_args(sock)
+        if received is None:
             sock.close()
             return None
+        args, _silent = received
         _child_args = args
     sys.stdout = _SocketStream(sock, "stdout")
     sys.stderr = _SocketStream(sock, "stderr")
@@ -461,7 +462,7 @@ def setup_console_streams(writeback_child: ChildWriteback | None = None) -> None
     dbg("setup: branch=null-streams")
 
 
-def run_writeback_parent(launch, args: list[str]) -> int:
+def run_writeback_parent(launch, args: list[str], *, silent: bool = False) -> int:
     """Host a writeback socket while ``launch`` starts the elevated child.
 
     ``launch`` receives the full argument list (``args`` plus the writeback
@@ -494,7 +495,7 @@ def run_writeback_parent(launch, args: list[str]) -> int:
         return 1
     srv.close()
 
-    _send(conn, {"type": "args", "args": args})
+    _send(conn, {"type": "args", "args": args, "silent": silent})
     conn.settimeout(None)
     code = 0
     buf = ""

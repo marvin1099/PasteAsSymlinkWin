@@ -20,7 +20,7 @@ from src.config import (
     SETUP_EXE_NAME,
     Config,
 )
-from src.context_menu import add_context_menu
+from src.context_menu import add_context_menu, remove_context_menu
 from src.elevation import elevate_force_uac, get_exe_path, get_launch_command, is_admin
 from src.path_env import add_to_path, remove_from_path
 from src.uninstall_registry import (
@@ -499,9 +499,13 @@ def _do_install(basename: str, cfg: dict) -> None:
 
     if cfg["add_context"]:
         add_context_menu(script_dest, file_opts, folder_opts)
+    else:
+        remove_context_menu()
 
     if cfg["use_task"]:
         task_scheduler.create_task(basename, task_command, task_args)
+    else:
+        task_scheduler.delete_task(basename)
 
     if cfg["add_to_path"]:
         add_to_path(install_dir, all_users=all_users)
@@ -732,8 +736,9 @@ def run_uninstaller(
         elevate_force_uac(basename, elev_flags)
         return
 
-    if use_task:
-        task_scheduler.delete_task(basename)
+    # Remove stale registrations too; older configs may say the task is
+    # disabled even though an earlier install left it behind.
+    task_scheduler.delete_task(basename)
 
     from src.context_menu import remove_context_menu
 

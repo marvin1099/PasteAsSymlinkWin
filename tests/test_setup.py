@@ -124,6 +124,48 @@ class TestSilentInstallConfigPreservation:
         assert captured["all_users"] is True
 
 
+class TestInstallRegistrationCleanup:
+    def test_disabled_features_remove_existing_registrations(
+        self, monkeypatch, tmp_path
+    ):
+        source_dir = tmp_path / "source"
+        source_dir.mkdir()
+        setup_script = source_dir / "setup_main.py"
+        setup_script.write_text("", encoding="utf-8")
+        (source_dir / "main.py").write_text("", encoding="utf-8")
+        monkeypatch.delattr(sys, "frozen", raising=False)
+        monkeypatch.setattr(installer, "get_exe_path", lambda: str(setup_script))
+        monkeypatch.setattr(installer, "_write_cli_shim", lambda *args: None)
+        monkeypatch.setattr(installer, "write_hidden_launcher", lambda path, cwd: path)
+        monkeypatch.setattr(installer, "add_to_path", lambda *args, **kwargs: None)
+        monkeypatch.setattr(installer, "add_uninstall_entry", lambda *args, **kwargs: None)
+
+        calls = []
+        monkeypatch.setattr(installer, "remove_context_menu", lambda: calls.append("menu"))
+        monkeypatch.setattr(
+            installer.task_scheduler, "delete_task", lambda name: calls.append("task")
+        )
+
+        installer._do_install(
+            "mklinktool",
+            {
+                "install_dir": str(tmp_path / "install"),
+                "all_users": False,
+                "use_task": False,
+                "admin_free": True,
+                "wildcard_loops": False,
+                "file_opts": "/f",
+                "folder_opts": "/j",
+                "admin_file_opts": "/f /h",
+                "admin_folder_opts": "/d",
+                "add_context": False,
+                "add_to_path": False,
+            },
+        )
+
+        assert calls == ["menu", "task"]
+
+
 class TestRepair:
     def test_repair_reuses_installed_location_and_settings(
         self, monkeypatch, tmp_path, capsys
@@ -336,6 +378,7 @@ class TestUninstallFlow:
         kinds = [c[0] for c in calls]
         assert "elevate" not in kinds
         assert "ctx" in kinds and "selfdel" in kinds
+        assert ("task", "mklinktool") in calls
         assert calls.count(("entry", True)) == 1 and calls.count(("entry", False)) == 1
         assert "Uninstallation complete!" in capsys.readouterr().out
 

@@ -48,22 +48,33 @@ def elevate(basename: str, args: list[str]) -> None:
     command, task_args = get_launch_command()
 
     if task_scheduler.task_exists(basename):
-        if writeback.should_relay():
+        task_started = False
 
-            def launch(full_args: list[str]) -> bool:
-                task_scheduler.write_port_file(basename, int(full_args[-1]))
-                if task_scheduler.run_task(basename, command, task_args):
-                    return True
+        def launch(full_args: list[str]) -> bool:
+            nonlocal task_started
+            task_scheduler.write_port_file(basename, int(full_args[-1]))
+            task_started = task_scheduler.run_task(basename, command, task_args)
+            if not task_started:
                 # Child never started: nobody will verify/clean the probe.
                 task_scheduler.delete_args_file(basename)
                 _remove_probe_arg(full_args)
-                return False
+            return task_started
 
-            _exit_process(writeback.run_writeback_parent(launch, args))
-        task_scheduler.write_args_file(basename, args)
-        if task_scheduler.run_task(basename, command, task_args):
-            _exit_process()
-        # Task run failed (e.g. task deleted or disabled): fall back to UAC.
+        try:
+            # The task uses shared temp marker files and IgnoreNew. Hold this
+            # lock until the elevated child finishes so concurrent launches
+            # cannot overwrite each other's arguments or terminate each other.
+            with task_scheduler.task_run_lock(basename):
+                task_code = writeback.run_writeback_parent(
+                    launch, args, silent=not writeback.should_relay()
+                )
+        except OSError as exc:
+            writeback.dbg(f"task-lock failed {exc!r}")
+            task_code = 1
+
+        if task_started:
+            _exit_process(task_code)
+        # Task launch failed (or its lock could not be acquired): use UAC.
         task_scheduler.delete_args_file(basename)
 
     if writeback.should_relay():

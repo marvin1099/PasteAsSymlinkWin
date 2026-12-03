@@ -1,18 +1,49 @@
 """Windows Task Scheduler integration for privilege elevation."""
 
 import contextlib
+import ctypes
 import os
 import subprocess
 import tempfile
 import winreg
+from ctypes import wintypes
 
 from src.vbs_launcher import write_hidden_launcher
 
 _TASK_CACHE = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\Tree"
+_kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+_kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
+_kernel32.CreateMutexW.restype = wintypes.HANDLE
+_kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+_kernel32.WaitForSingleObject.restype = wintypes.DWORD
+_kernel32.ReleaseMutex.argtypes = [wintypes.HANDLE]
+_kernel32.ReleaseMutex.restype = wintypes.BOOL
+_kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+_kernel32.CloseHandle.restype = wintypes.BOOL
 
 
 def _task_name(basename: str) -> str:
     return f"{basename}elevationtask"
+
+
+@contextlib.contextmanager
+def task_run_lock(basename: str):
+    """Serialize launches that share the task's temporary IPC marker files."""
+    name = f"Local\\{_task_name(basename)}"
+    mutex = _kernel32.CreateMutexW(None, False, name)
+    if not mutex:
+        raise ctypes.WinError(ctypes.get_last_error())
+    acquired = False
+    try:
+        result = _kernel32.WaitForSingleObject(mutex, 0xFFFFFFFF)
+        if result not in (0, 0x80):  # WAIT_OBJECT_0 / WAIT_ABANDONED
+            raise ctypes.WinError(ctypes.get_last_error())
+        acquired = True
+        yield
+    finally:
+        if acquired:
+            _kernel32.ReleaseMutex(mutex)
+        _kernel32.CloseHandle(mutex)
 
 
 def _launcher_path(basename: str) -> str:

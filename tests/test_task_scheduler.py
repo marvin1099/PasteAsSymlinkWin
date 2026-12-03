@@ -2,6 +2,7 @@
 
 import os
 import subprocess
+import threading
 
 from src import task_scheduler
 
@@ -63,6 +64,52 @@ def test_run_task_rewrites_missing_launcher(monkeypatch, tmp_path):
     assert launcher.is_file()
     commands = [argv[1] for argv in captured["calls"] if argv[0] == "schtasks"]
     assert "/End" in commands and "/Run" in commands
+
+
+def test_task_run_lock_serializes_threads():
+    first_entered = threading.Event()
+    second_attempted = threading.Event()
+    second_entered = threading.Event()
+    release_first = threading.Event()
+    active = 0
+    max_active = 0
+
+    def first():
+        nonlocal active, max_active
+        with task_scheduler.task_run_lock("mutex-test"):
+            active += 1
+            max_active = max(max_active, active)
+            first_entered.set()
+            release_first.wait(5)
+            active -= 1
+
+    def second():
+        nonlocal active, max_active
+        first_entered.wait(5)
+        second_attempted.set()
+        with task_scheduler.task_run_lock("mutex-test"):
+            active += 1
+            max_active = max(max_active, active)
+            second_entered.set()
+            active -= 1
+
+    first_thread = threading.Thread(target=first)
+    second_thread = threading.Thread(target=second)
+    first_thread.start()
+    assert first_entered.wait(5)
+    second_thread.start()
+    try:
+        assert second_attempted.wait(5)
+        assert not second_entered.wait(0.1)
+    finally:
+        release_first.set()
+    first_thread.join(5)
+    second_thread.join(5)
+
+    assert not first_thread.is_alive()
+    assert not second_thread.is_alive()
+    assert second_entered.is_set()
+    assert max_active == 1
 
 
 def test_delete_task_removes_launcher(monkeypatch, tmp_path):
