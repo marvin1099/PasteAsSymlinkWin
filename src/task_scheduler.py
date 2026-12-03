@@ -1,5 +1,6 @@
 """Windows Task Scheduler integration for privilege elevation."""
 
+import base64
 import contextlib
 import ctypes
 import os
@@ -26,9 +27,58 @@ def _task_name(basename: str) -> str:
     return f"{basename}elevationtask"
 
 
+def _powershell_literal(value: str) -> str:
+    """Return a single-quoted PowerShell string literal."""
+    return "'" + value.replace("'", "''") + "'"
+
+
+def _run_powershell(script: str) -> bool:
+    """Run a short PowerShell script without exposing arguments to shell parsing."""
+    encoded = base64.b64encode(script.encode("utf-16le")).decode("ascii")
+    try:
+        result = subprocess.run(
+            [
+                "powershell.exe",
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-EncodedCommand",
+                encoded,
+            ],
+            capture_output=True,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+    except OSError:
+        return False
+    return result.returncode == 0
+
+
+def _grant_task_run_access(name: str) -> bool:
+    """Allow standard users to read and run the fixed, protected task only."""
+    task_literal = _powershell_literal(name)
+    script = f"""\
+try {{
+    $ErrorActionPreference = 'Stop'
+    $service = New-Object -ComObject 'Schedule.Service'
+    $service.Connect()
+    $task = $service.GetFolder('\\').GetTask({task_literal})
+    $sddl = $task.GetSecurityDescriptor(15)
+    if ($sddl -notmatch '\\(A;;(?:FRFX|0x1200a9);;;BU\\)') {{
+        $task.SetSecurityDescriptor($sddl + '(A;;FRFX;;;BU)', 0)
+    }}
+    exit 0
+}} catch {{
+    [Console]::Error.WriteLine($_.Exception.Message)
+    exit 1
+}}
+"""
+    return _run_powershell(script)
+
+
 @contextlib.contextmanager
 def task_run_lock(basename: str):
-    """Serialize launches that share the task's temporary IPC marker files."""
+    """Serialize launches of one task in this logon session."""
     name = f"Local\\{_task_name(basename)}"
     mutex = _kernel32.CreateMutexW(None, False, name)
     if not mutex:
@@ -140,10 +190,14 @@ def create_task(basename: str, exe_path: str, arguments: str = "") -> bool:
     if not is_secure_task_target(exe_path):
         return False
     name = _task_name(basename)
-    launcher = _ensure_launcher(basename, exe_path)
+    try:
+        launcher = _ensure_launcher(basename, exe_path)
+    except OSError:
+        return False
     action_args = f'"{launcher}" "{exe_path}"'
     if arguments:
         action_args += f" {arguments}"
+    action_args += ' /taskwriteback "$(Arg0)"'
     wscript = os.path.join(
         os.environ.get("SYSTEMROOT", r"C:\Windows"), "System32", "wscript.exe"
     )
@@ -155,13 +209,13 @@ def create_task(basename: str, exe_path: str, arguments: str = "") -> bool:
   </RegistrationInfo>
   <Triggers />
   <Principals>
-    <Principal>
+    <Principal id="Author">
       <LogonType>InteractiveToken</LogonType>
       <RunLevel>HighestAvailable</RunLevel>
     </Principal>
   </Principals>
   <Settings>
-    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <MultipleInstancesPolicy>Queue</MultipleInstancesPolicy>
     <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
     <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
     <AllowHardTerminate>true</AllowHardTerminate>
@@ -187,15 +241,21 @@ def create_task(basename: str, exe_path: str, arguments: str = "") -> bool:
     try:
         with open(xml_path, "w", encoding="utf-16") as f:
             f.write(xml)
-        result = subprocess.run(
-            ["schtasks", "/Create", "/F", "/TN", name, "/XML", xml_path],
-            capture_output=True,
-            creationflags=subprocess.CREATE_NO_WINDOW,
-        )
-        return result.returncode == 0
+        try:
+            result = subprocess.run(
+                ["schtasks", "/Create", "/F", "/TN", name, "/XML", xml_path],
+                capture_output=True,
+                creationflags=subprocess.CREATE_NO_WINDOW,
+            )
+        except OSError:
+            return False
+        return result.returncode == 0 and _grant_task_run_access(name)
+    except OSError:
+        return False
     finally:
         if os.path.exists(xml_path):
-            os.remove(xml_path)
+            with contextlib.suppress(OSError):
+                os.remove(xml_path)
 
 
 def run_task(basename: str, exe_path: str, arguments: str = "") -> bool:
