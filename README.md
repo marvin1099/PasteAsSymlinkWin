@@ -100,7 +100,13 @@ When enabled, the installer registers an on-demand scheduled task to perform
 configured elevated operations without a UAC prompt on every paste. Before
 using that silent path, the caller must prove it can write to the destination.
 If the task is unavailable or that check cannot be verified, the app uses the
-normal UAC prompt instead.
+normal UAC prompt instead. Silent elevation is limited to machine-protected
+installs under Program Files; its hidden launcher is stored beside the
+installed executable, not in a user-writable temporary directory. Setup reports
+task-registration failures and disables the task setting rather than claiming
+that prompt-free elevation is available. To support standard accounts, the
+installer grants local Users read/run rights to this task only; they cannot
+modify the task or its Program Files launcher.
 
 ## Portable bundle
 
