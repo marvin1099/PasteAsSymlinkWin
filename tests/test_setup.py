@@ -185,7 +185,9 @@ class TestInstallRegistrationCleanup:
         calls = []
         monkeypatch.setattr(installer, "remove_context_menu", lambda: calls.append("menu"))
         monkeypatch.setattr(
-            installer.task_scheduler, "delete_task", lambda name: calls.append(("delete", name))
+            installer.task_scheduler,
+            "delete_task",
+            lambda name, *args: calls.append(("delete", name)),
         )
 
         installer._do_install(
@@ -210,6 +212,52 @@ class TestInstallRegistrationCleanup:
             ("delete", "mklinktool"),
             ("delete", "PasteAsSymlinkWin"),
         ]
+
+    def test_task_registration_failure_disables_silent_elevation(
+        self, monkeypatch, tmp_path
+    ):
+        source_dir = tmp_path / "source"
+        source_dir.mkdir()
+        setup_script = source_dir / "setup_main.py"
+        setup_script.write_text("", encoding="utf-8")
+        (source_dir / "main.py").write_text("", encoding="utf-8")
+        install_dir = tmp_path / "install"
+        monkeypatch.delattr(sys, "frozen", raising=False)
+        monkeypatch.setattr(installer, "get_exe_path", lambda: str(setup_script))
+        monkeypatch.setattr(installer, "_write_cli_shim", lambda *args: None)
+        monkeypatch.setattr(installer, "write_hidden_launcher", lambda path, cwd: path)
+        monkeypatch.setattr(installer, "remove_context_menu", lambda: None)
+        monkeypatch.setattr(installer, "add_to_path", lambda *args, **kwargs: None)
+        monkeypatch.setattr(installer, "add_uninstall_entry", lambda *args, **kwargs: None)
+        monkeypatch.setattr(installer, "remove_uninstall_entry", lambda **kwargs: None)
+        monkeypatch.setattr(installer, "_remove_legacy_files", lambda *args: None)
+        monkeypatch.setattr(
+            installer.task_scheduler, "is_secure_task_target", lambda path: True
+        )
+        monkeypatch.setattr(installer.task_scheduler, "delete_task", lambda *args: False)
+        monkeypatch.setattr(installer.task_scheduler, "create_task", lambda *args: False)
+
+        task_ready = installer._do_install(
+            "PasteAsSymlinkWin",
+            {
+                "install_dir": str(install_dir),
+                "all_users": False,
+                "use_task": True,
+                "admin_free": False,
+                "wildcard_loops": False,
+                "file_opts": "/f",
+                "folder_opts": "/j",
+                "admin_file_opts": "/f /h",
+                "admin_folder_opts": "/d",
+                "add_context": False,
+                "add_to_path": False,
+            },
+        )
+
+        config = installer.Config(str(install_dir), "PasteAsSymlinkWin")
+        assert config.load()
+        assert task_ready is False
+        assert config.task is False
 
 
 class TestRepair:
@@ -385,7 +433,7 @@ class TestUninstallFlow:
         monkeypatch.setattr(
             installer.task_scheduler,
             "delete_task",
-            lambda b: calls.append(("task", b)),
+            lambda b, *args: calls.append(("task", b)),
         )
         monkeypatch.setattr(
             installer,

@@ -453,8 +453,8 @@ class _InstallerDialog:
         return self.result
 
 
-def _do_install(basename: str, cfg: dict) -> None:
-    """Shared install logic. cfg must contain all required keys."""
+def _do_install(basename: str, cfg: dict) -> bool:
+    """Shared install logic; return False if requested task registration fails."""
     install_dir = cfg["install_dir"]
     all_users = cfg["all_users"]
     # Keep a silent install silent across the elevated relaunch.
@@ -548,10 +548,24 @@ def _do_install(basename: str, cfg: dict) -> None:
 
     if basename != LEGACY_BASENAME:
         task_scheduler.delete_task(LEGACY_BASENAME)
+    task_ready = True
     if cfg["use_task"]:
-        task_scheduler.create_task(basename, task_command, task_args)
+        task_ready = task_scheduler.is_secure_task_target(script_dest)
+        if task_command != script_dest:
+            task_ready = task_ready and task_scheduler.is_secure_task_target(
+                task_command
+            )
+        if task_ready:
+            task_ready = task_scheduler.create_task(basename, task_command, task_args)
+        if not task_ready:
+            # Do not advertise silent elevation in the config when the task
+            # could not be registered. Remove any stale task if possible so
+            # future invocations reliably take the UAC fallback.
+            task_scheduler.delete_task(basename, task_command)
+            config.task = False
+            config.save()
     else:
-        task_scheduler.delete_task(basename)
+        task_scheduler.delete_task(basename, task_command)
 
     if cfg["add_to_path"]:
         add_to_path(install_dir, all_users=all_users)
@@ -562,6 +576,7 @@ def _do_install(basename: str, cfg: dict) -> None:
     add_uninstall_entry(install_dir, script_dest, all_users=all_users, command=cmd_prefix)
     if basename != LEGACY_BASENAME:
         _remove_legacy_files(install_dir)
+    return task_ready
 
 
 def run_installer(basename: str, *, reinstall: bool = False) -> None:
@@ -590,7 +605,17 @@ def run_installer(basename: str, *, reinstall: bool = False) -> None:
     if cfg is None:
         sys.exit(0)
 
-    _do_install(basename, cfg)
+    task_ready = _do_install(basename, cfg)
+
+    if cfg["use_task"] and task_ready is False:
+        _topmost_msgbox(
+            "showwarning",
+            "PasteAsSymlinkWin Setup",
+            "Installation completed, but Task Scheduler elevation could not be "
+            "registered. Operations that need administrator privileges may show "
+            "a UAC prompt. Run setup again as administrator to repair the task.",
+        )
+        sys.exit(1)
 
     _topmost_msgbox(
         "showinfo",
@@ -638,8 +663,14 @@ def run_installer_silent(basename: str, *, all_users: bool = True) -> None:
             admin_file_opts=existing.admin_file_opts,
             admin_folder_opts=existing.admin_folder_opts,
         )
-    _do_install(basename, cfg)
+    task_ready = _do_install(basename, cfg)
     print(f"Installation complete! {cfg['install_dir']}")
+    if cfg["use_task"] and task_ready is False:
+        print(
+            "WARNING: Task Scheduler elevation could not be registered. "
+            "Operations that need administrator privileges may show a UAC prompt."
+        )
+        sys.exit(1)
     sys.exit(0)
 
 
@@ -766,8 +797,14 @@ def run_repair(basename: str) -> None:
             "admin_file_opts": "/f /h",
             "admin_folder_opts": "/d",
         }
-    _do_install(basename, cfg)
+    task_ready = _do_install(basename, cfg)
     print(f"Repair complete! {install_dir}")
+    if cfg["use_task"] and task_ready is False:
+        print(
+            "WARNING: Task Scheduler elevation could not be registered. "
+            "Operations that need administrator privileges may show a UAC prompt."
+        )
+        sys.exit(1)
 
 
 def run_uninstaller(
@@ -794,7 +831,10 @@ def run_uninstaller(
 
     # Remove stale registrations too; older configs may say the task is
     # disabled even though an earlier install left it behind.
-    task_scheduler.delete_task(basename)
+    installed_exe = os.path.join(install_dir, APP_EXE_NAME)
+    if not os.path.isfile(installed_exe):
+        installed_exe = os.path.join(install_dir, f"{LEGACY_BASENAME}.exe")
+    task_scheduler.delete_task(basename, installed_exe)
     if basename != LEGACY_BASENAME:
         task_scheduler.delete_task(LEGACY_BASENAME)
 
