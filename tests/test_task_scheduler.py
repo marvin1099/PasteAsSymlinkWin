@@ -133,3 +133,28 @@ def test_launcher_xml_escapes_special_chars(monkeypatch, tmp_path):
     exe = tmp_path / "my tool&co.exe"
     task_scheduler.create_task("testtool", str(exe))
     assert "my tool&amp;co.exe" in captured["xml"]
+
+
+def test_secure_task_target_requires_machine_program_files(monkeypatch, tmp_path):
+    program_files = tmp_path / "Program Files"
+    program_files.mkdir()
+    installed = program_files / "PasteAsSymlinkWin.exe"
+    installed.write_bytes(b"MZ")
+    user_app = tmp_path / "AppData" / "PasteAsSymlinkWin.exe"
+    user_app.parent.mkdir()
+    user_app.write_bytes(b"MZ")
+    monkeypatch.setattr(
+        task_scheduler, "_program_files_dir", lambda: str(program_files)
+    )
+
+    assert task_scheduler.is_secure_task_target(str(installed))
+    assert not task_scheduler.is_secure_task_target(str(user_app))
+
+
+def test_create_task_rejects_unprotected_target(monkeypatch, tmp_path):
+    exe = tmp_path / "PasteAsSymlinkWin.exe"
+    exe.write_bytes(b"MZ")
+    monkeypatch.setattr(task_scheduler, "is_secure_task_target", lambda path: False)
+
+    assert not task_scheduler.create_task("testtool", str(exe))
+    assert not (tmp_path / "testtool-elevation.vbs").exists()

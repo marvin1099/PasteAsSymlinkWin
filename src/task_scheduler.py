@@ -10,7 +10,7 @@ from ctypes import wintypes
 
 from src.vbs_launcher import write_hidden_launcher
 
-_TASK_CACHE = r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\Tree"
+_PROGRAM_FILES_KEY = r"SOFTWARE\Microsoft\Windows\CurrentVersion"
 _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 _kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
 _kernel32.CreateMutexW.restype = wintypes.HANDLE
@@ -46,42 +46,85 @@ def task_run_lock(basename: str):
         _kernel32.CloseHandle(mutex)
 
 
-def _launcher_path(basename: str) -> str:
+def _legacy_launcher_path(basename: str) -> str:
     return os.path.join(tempfile.gettempdir(), f"{basename}_hidden.vbs")
+
+
+def _launcher_path(basename: str, exe_path: str) -> str:
+    """Return a launcher path protected with the installed executable."""
+    return os.path.join(
+        os.path.dirname(os.path.abspath(exe_path)), f"{basename}-elevation.vbs"
+    )
 
 
 def _ensure_launcher(basename: str, exe_path: str) -> str:
     """(Re)write the wscript launcher for the task action.
 
-    Rewritten on every run so a temp-file cleaner cannot leave the task
-    pointing at a missing script; a missing launcher would silently turn
-    every elevation into the UAC fallback.
+    The launcher lives beside the installed executable, not in the caller's
+    writable temp directory: Task Scheduler runs it elevated. Setup/repair
+    creates it, and runtime falls back to UAC if it has been removed.
     """
     cwd = os.path.dirname(exe_path) or os.getcwd()
-    return write_hidden_launcher(_launcher_path(basename), cwd)
+    return write_hidden_launcher(_launcher_path(basename, exe_path), cwd)
 
 
 def _xml_escape(value: str) -> str:
     return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
-def task_exists(basename: str) -> bool:
-    """Check if the scheduled task exists via the registry (no subprocess).
-
-    Task entries are registered under the Task Scheduler cache tree.
-    Reading the registry is ~100x faster than spawning schtasks /Query.
-    """
+def _program_files_dir() -> str | None:
+    """Read the machine Program Files directory from HKLM, not user env vars."""
     try:
-        key = winreg.OpenKey(
-            winreg.HKEY_LOCAL_MACHINE,
-            f"{_TASK_CACHE}\\{_task_name(basename)}",
-            0,
-            winreg.KEY_READ,
+        key = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, _PROGRAM_FILES_KEY)
+        try:
+            path, _ = winreg.QueryValueEx(key, "ProgramFilesDir")
+        finally:
+            winreg.CloseKey(key)
+        return path
+    except OSError:
+        return None
+
+
+def is_secure_task_target(exe_path: str) -> bool:
+    """Return whether an existing executable is under machine Program Files.
+
+    Silent elevation is only supported for machine-protected installs. This
+    keeps both the executable and its task launcher out of user-writable
+    locations.
+    """
+    program_files = _program_files_dir()
+    if not exe_path or not program_files or not os.path.isfile(exe_path):
+        return False
+    try:
+        target = os.path.normcase(os.path.realpath(os.path.abspath(exe_path)))
+        root = os.path.normcase(os.path.realpath(os.path.abspath(program_files)))
+        return os.path.commonpath((target, root)) == root
+    except (OSError, ValueError):
+        return False
+
+
+def task_exists(basename: str, exe_path: str | None = None) -> bool:
+    """Query the task through Task Scheduler under the caller's own rights.
+
+    Standard users can be allowed to read/run a task by its scheduler ACL
+    while Windows denies them direct reads of the TaskCache registry key.
+    When ``exe_path`` is supplied, also require a protected install and its
+    registered, non-temp launcher.
+    """
+    if exe_path is not None and (
+        not is_secure_task_target(exe_path)
+        or not os.path.isfile(_launcher_path(basename, exe_path))
+    ):
+        return False
+    try:
+        result = subprocess.run(
+            ["schtasks", "/Query", "/TN", _task_name(basename)],
+            capture_output=True,
+            creationflags=subprocess.CREATE_NO_WINDOW,
         )
-        winreg.CloseKey(key)
-        return True
     except OSError:
         return False
+    return result.returncode == 0
 
 
 def create_task(basename: str, exe_path: str, arguments: str = "") -> bool:
@@ -94,6 +137,8 @@ def create_task(basename: str, exe_path: str, arguments: str = "") -> bool:
     through verbatim (used for non-frozen launches: the python executable
     plus the script path).
     """
+    if not is_secure_task_target(exe_path):
+        return False
     name = _task_name(basename)
     launcher = _ensure_launcher(basename, exe_path)
     action_args = f'"{launcher}" "{exe_path}"'
