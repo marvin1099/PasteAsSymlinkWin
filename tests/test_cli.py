@@ -3,6 +3,7 @@
 import subprocess
 import tempfile
 
+from src import pathresolver
 from src.cli import (
     build_file_flags,
     build_folder_flags,
@@ -461,14 +462,29 @@ def test_to_unc_path_non_drive_path_unchanged():
     assert to_unc_path(r"relative\path") == r"relative\path"
 
 
-def test_to_unc_path_unmapped_drive_unchanged():
+def test_to_unc_path_unmapped_drive_unchanged(monkeypatch):
     """A drive letter that is not a network mapping passes through unchanged."""
+
+    class FakeMpr:
+        @staticmethod
+        def WNetGetConnectionW(_drive, _buffer, _size):
+            return 2250  # ERROR_NOT_CONNECTED
+
+    monkeypatch.setattr(pathresolver, "_mpr", FakeMpr())
     result = to_unc_path(r"X:\definitely_not_mapped\file.txt")
     assert result == r"X:\definitely_not_mapped\file.txt"
 
 
-def test_to_unc_path_mapped_drive():
+def test_to_unc_path_mapped_drive(monkeypatch):
     """A mapped network drive resolves to its UNC form."""
+
+    class FakeMpr:
+        @staticmethod
+        def WNetGetConnectionW(drive, buffer, _size):
+            assert drive == "Z:"
+            buffer.value = r"\\server\share"
+            return 0
+
+    monkeypatch.setattr(pathresolver, "_mpr", FakeMpr())
     result = to_unc_path(r"Z:\Standart-Festplatte\Marvin\file.txt")
-    assert result.startswith("\\\\")
-    assert result.endswith(r"\Standart-Festplatte\Marvin\file.txt")
+    assert result == r"\\server\share\Standart-Festplatte\Marvin\file.txt"

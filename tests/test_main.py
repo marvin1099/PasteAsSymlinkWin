@@ -21,7 +21,7 @@ class TestPortableMode:
         monkeypatch.setattr(
             mainmod, "_show_error", lambda title, msg: errors.append(title)
         )
-        mainmod._main_impl()
+        assert mainmod._main_impl() == 1
         # Reaches the normal "no destination" path without the wizard.
         assert errors == ["No destination path"]
         assert not (tmp_path / "mklinktool.conf").exists()
@@ -30,7 +30,7 @@ class TestPortableMode:
         self._isolate(monkeypatch, tmp_path)
         monkeypatch.setattr(sys, "argv", ["mklinktool"])
         monkeypatch.setattr(mainmod, "_show_error", lambda title, msg: None)
-        mainmod._main_impl()
+        assert mainmod._main_impl() == 1
         assert list(tmp_path.iterdir()) == []
 
 
@@ -88,13 +88,15 @@ class TestConfigFlags:
         conf = tmp_path / "mklinktool.conf"
         conf.write_text("[settings]\n", encoding="utf-8")
         launched = []
-        monkeypatch.setattr(mainmod, "_launch_setup", lambda args: launched.append(args))
+        monkeypatch.setattr(
+            mainmod, "_launch_setup", lambda args: launched.append(args) or True
+        )
         return conf, launched
 
     def test_resetconfig_deletes_and_stops(self, monkeypatch, tmp_path, capsys):
         conf, launched = self._prep(monkeypatch, tmp_path)
         monkeypatch.setattr(sys, "argv", ["mklinktool", "/resetconfig"])
-        mainmod._main_impl()
+        assert mainmod._main_impl() == 0
         assert not conf.exists()
         assert launched == []
         assert "Config removed" in capsys.readouterr().out
@@ -102,21 +104,70 @@ class TestConfigFlags:
     def test_reconfigure_deletes_and_launches_setup(self, monkeypatch, tmp_path):
         conf, launched = self._prep(monkeypatch, tmp_path)
         monkeypatch.setattr(sys, "argv", ["mklinktool", "/reconfigure"])
-        mainmod._main_impl()
+        assert mainmod._main_impl() == 0
         assert not conf.exists()
         assert launched == [[]]
 
     def test_uninstall_flag_delegates_to_setup(self, monkeypatch, tmp_path):
         _conf, launched = self._prep(monkeypatch, tmp_path)
         monkeypatch.setattr(sys, "argv", ["mklinktool", "/uninstall", "/nogui"])
-        mainmod._main_impl()
+        assert mainmod._main_impl() == 0
         assert launched == [["/uninstall", "/nogui"]]
 
     def test_install_flag_delegates_to_setup_wizard(self, monkeypatch, tmp_path):
         _conf, launched = self._prep(monkeypatch, tmp_path)
         monkeypatch.setattr(sys, "argv", ["mklinktool", "/install"])
-        mainmod._main_impl()
+        assert mainmod._main_impl() == 0
         assert launched == [[]]
+
+
+class TestExplicitOperationFlags:
+    @staticmethod
+    def _run(monkeypatch, tmp_path, default_file, default_folder, cli_flag, source_is_dir):
+        TestPortableMode._isolate(monkeypatch, tmp_path)
+        config = mainmod.Config(str(tmp_path), mainmod.BASENAME)
+        config.script_default_file_opts = default_file
+        config.script_default_folder_opts = default_folder
+        config.save()
+
+        source = tmp_path / "source"
+        if source_is_dir:
+            source.mkdir()
+        else:
+            source.write_text("source", encoding="utf-8")
+        dest = tmp_path / "dest"
+        dest.mkdir()
+        captured = {}
+        monkeypatch.setattr(
+            sys, "argv", ["mklinktool", "/noclip", cli_flag, str(source), str(dest)]
+        )
+        monkeypatch.setattr(mainmod, "is_admin", lambda: True)
+        monkeypatch.setattr(mainmod, "remove_probe_files", lambda path: None)
+        monkeypatch.setattr(mainmod.task_scheduler, "delete_args_file", lambda name: None)
+        monkeypatch.setattr(
+            mainmod,
+            "process_links",
+            lambda files, folders, dest_dir, file_flags, folder_flags: (
+                captured.update(file=file_flags, folder=folder_flags) or (1, 0)
+            ),
+        )
+        return mainmod._main_impl(), captured
+
+    def test_directory_symlink_flag_overrides_junction_default(
+        self, monkeypatch, tmp_path
+    ):
+        code, captured = self._run(
+            monkeypatch, tmp_path, "/f", "/j", "/d", source_is_dir=True
+        )
+        assert code == 0
+        assert captured["folder"] == "/d"
+
+    def test_file_symlink_flag_overrides_hardlink_default(self, monkeypatch, tmp_path):
+        code, captured = self._run(
+            monkeypatch, tmp_path, "/h", "/j", "/f", source_is_dir=False
+        )
+        assert code == 0
+        assert captured["file"] == ""
 
 
 class TestProbeCleanup:

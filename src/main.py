@@ -94,11 +94,11 @@ Clipboard control:
 """
 
 
-def _main_impl() -> None:
+def _main_impl() -> int:
     if "/help" in sys.argv or "/?" in sys.argv:
         writeback.dbg(f"help-dispatch silent={writeback.is_silent()}")
         print(HELP_TEXT)
-        return
+        return 0
 
     install_dir = get_install_dir()
     config = Config(install_dir, BASENAME)
@@ -107,9 +107,8 @@ def _main_impl() -> None:
         config.delete()
         print(f"Config removed: {config.path}")
         if "/resetconfig" in sys.argv:
-            return
-        _launch_setup([])
-        return
+            return 0
+        return 0 if _launch_setup([]) else 1
 
     if config.exists():
         config.load()
@@ -145,6 +144,10 @@ def _main_impl() -> None:
     )
     combined_args = file_opts_combined + all_args
     parsed = parse_flags(combined_args)
+    cli_operations = parse_flags(all_args)
+    for key in ("file_flags", "folder_flags"):
+        if cli_operations[key]:
+            parsed[key] = cli_operations[key]
 
     wildcard = parsed["wildcard"]
     if wildcard is None:
@@ -155,14 +158,12 @@ def _main_impl() -> None:
         # Uninstall belongs to the setup executable now - delegate to it.
         task_scheduler.delete_args_file(BASENAME)
         quiet = ["/nogui"] if "/nogui" in sys.argv else []
-        _launch_setup(["/uninstall", *quiet])
-        return
+        return 0 if _launch_setup(["/uninstall", *quiet]) else 1
 
     if install_mode is False:
         # /install: open the setup wizard (it re-registers everything).
         task_scheduler.delete_args_file(BASENAME)
-        _launch_setup([])
-        return
+        return 0 if _launch_setup([]) else 1
 
     admin_file_flags = parse_admin_opts(config.admin_file_opts)
     admin_folder_flags = parse_admin_opts(config.admin_folder_opts)
@@ -199,7 +200,7 @@ def _main_impl() -> None:
                 f"Destination path is not a valid directory:\n{dest_path_arg}",
             )
             task_scheduler.delete_args_file(BASENAME)
-            return
+            return 1
 
     if dest_dir is None:
         _show_error(
@@ -209,7 +210,7 @@ def _main_impl() -> None:
             "or right-click a folder in Explorer.",
         )
         task_scheduler.delete_args_file(BASENAME)
-        return
+        return 1
 
     file_paths, folder_paths = resolve_paths(source_paths_raw, wildcard)
 
@@ -224,7 +225,7 @@ def _main_impl() -> None:
             msg += "\n\nClipboard is empty. Copy files or folders first."
         _show_error("No sources", msg)
         task_scheduler.delete_args_file(BASENAME)
-        return
+        return 1
 
     needs_admin = _check_needs_admin(
         has_files,
@@ -258,7 +259,7 @@ def _main_impl() -> None:
                     "\nOperation refused.",
                 )
                 task_scheduler.delete_args_file(BASENAME)
-                return
+                return 1
         finally:
             # Never leave probe files behind - also on the refusal path
             # (verify_write_probe removes the verified one itself).
@@ -275,7 +276,7 @@ def _main_impl() -> None:
                 " Run as admin or disable admin-free."
             )
             task_scheduler.delete_args_file(BASENAME)
-            return
+            return 1
     else:
         probe = create_write_probe(dest_dir)
         if needs_admin or probe is None:
@@ -295,7 +296,7 @@ def _main_impl() -> None:
             # did, no elevated child is running, so this process still owns
             # the probe and must clean it up.
             remove_probe_files(dest_dir)
-            return
+            return 1
         remove_probe_files(dest_dir)
 
     task_scheduler.delete_args_file(BASENAME)
@@ -312,6 +313,7 @@ def _main_impl() -> None:
         print(f"Created {success} symlink(s) in {dest_dir}")
     if skipped > 0:
         print(f"Skipped {skipped} item(s)")
+    return 0 if success > 0 and skipped == 0 else 1
 
 
 def _find_probe_arg(args: list[str]) -> str | None:
@@ -380,14 +382,14 @@ def _show_error(title: str, msg: str) -> None:
     root.destroy()
 
 
-def main() -> None:
+def main() -> int:
     """Entry point. Relays output to the parent when running elevated."""
     writeback.dbg(f"main-entry argv={sys.argv!r}")
     writeback_child = writeback.activate_child(BASENAME)
     writeback.setup_console_streams(writeback_child)
     code = 0
     try:
-        _main_impl()
+        code = _main_impl()
     except Exception as e:
         import traceback
 
@@ -401,7 +403,8 @@ def main() -> None:
     finally:
         if writeback_child is not None:
             writeback_child.finish(code)
+    return code
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
