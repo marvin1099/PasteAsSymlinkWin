@@ -29,7 +29,7 @@ def get_launch_command() -> tuple[str, str]:
     return sys.executable, f'"{exe_path}"'
 
 
-def elevate(basename: str, args: list[str]) -> None:
+def elevate(basename: str, args: list[str], *, allow_task: bool = True) -> None:
     """Elevate the current process. Uses Task Scheduler if available, else UAC.
 
     This function does NOT return. The current process exits after launching
@@ -38,22 +38,40 @@ def elevate(basename: str, args: list[str]) -> None:
     Args:
         basename: Tool basename for task scheduler lookup.
         args: Arguments to pass to the elevated process.
+        allow_task: Whether the installation has Task Scheduler elevation enabled.
     """
-    if is_admin():
-        if not task_scheduler.task_exists(basename):
-            exe_path, task_args = get_launch_command()
-            task_scheduler.create_task(basename, exe_path, task_args)
+    command, task_args = get_launch_command()
+    secure_target = task_scheduler.is_secure_task_target(command) and (
+        command == get_exe_path()
+        or task_scheduler.is_secure_task_target(get_exe_path())
+    )
+    admin = is_admin()
+    writeback.dbg(
+        f"elevation: admin={admin} allowed={allow_task} secure_target={secure_target}"
+    )
+
+    if admin:
+        if allow_task and secure_target and not task_scheduler.task_exists(
+            basename, command
+        ):
+            task_scheduler.create_task(basename, command, task_args)
         return
 
-    command, task_args = get_launch_command()
-
-    if task_scheduler.task_exists(basename):
+    task_available = (
+        allow_task
+        and secure_target
+        and task_scheduler.task_exists(basename, command)
+    )
+    writeback.dbg(f"elevation: task_available={task_available}")
+    if task_available:
         task_started = False
 
         def launch(full_args: list[str]) -> bool:
             nonlocal task_started
-            task_scheduler.write_port_file(basename, int(full_args[-1]))
-            task_started = task_scheduler.run_task(basename, command, task_args)
+            task_started = task_scheduler.run_task(
+                basename, command, int(full_args[-1])
+            )
+            writeback.dbg(f"elevation: task_run_accepted={task_started}")
             if not task_started:
                 # Child never started: nobody will verify/clean the probe.
                 task_scheduler.delete_args_file(basename)
@@ -61,9 +79,8 @@ def elevate(basename: str, args: list[str]) -> None:
             return task_started
 
         try:
-            # The task uses shared temp marker files and IgnoreNew. Hold this
-            # lock until the elevated child finishes so concurrent launches
-            # cannot overwrite each other's arguments or terminate each other.
+            # Hold the per-session lock until this child finishes. Each task
+            # invocation gets its own writeback port through Task Scheduler.
             with task_scheduler.task_run_lock(basename):
                 task_code = writeback.run_writeback_parent(
                     launch, args, silent=not writeback.should_relay()
@@ -75,6 +92,7 @@ def elevate(basename: str, args: list[str]) -> None:
         if task_started:
             _exit_process(task_code)
         # Task launch failed (or its lock could not be acquired): use UAC.
+        writeback.dbg("elevation: task launch failed; falling back to UAC")
         task_scheduler.delete_args_file(basename)
 
     if writeback.should_relay():

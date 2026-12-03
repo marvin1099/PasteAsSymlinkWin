@@ -14,10 +14,12 @@ import socket
 import sys
 
 FLAG = "/writeback"
+TASK_FLAG = "/taskwriteback"
 _CONNECT_TIMEOUT = 300.0
 _ARGS_TIMEOUT = 30.0
 _silent = False
 _child_args: list[str] | None = None
+_invalid_task_invocation = False
 
 
 class _NullStream:
@@ -105,6 +107,31 @@ def _extract_from_args(args: list[str]) -> int | None:
     return port
 
 
+def _extract_task_port(args: list[str]) -> int | None:
+    """Consume the task-only bootstrap when it has exactly one safe port arg."""
+    global _invalid_task_invocation
+    if TASK_FLAG not in args:
+        return None
+    if args.count(TASK_FLAG) != 1 or len(args) != 3 or args[1] != TASK_FLAG:
+        _invalid_task_invocation = True
+        return None
+    try:
+        port = int(args[2])
+    except ValueError:
+        _invalid_task_invocation = True
+        return None
+    if not 1 <= port <= 65535:
+        _invalid_task_invocation = True
+        return None
+    del args[1:]
+    return port
+
+
+def invalid_task_invocation() -> bool:
+    """Whether a scheduled-task bootstrap contained unexpected arguments."""
+    return _invalid_task_invocation
+
+
 def _port_from_file(basename: str) -> int | None:
     """Read the writeback port marker written by the task-scheduler parent."""
     import tempfile
@@ -159,11 +186,14 @@ def activate_child(basename: str) -> ChildWriteback | None:
     temp args file.
     """
     global _child_args, _silent
-    from_file = False
-    port = _extract_from_args(sys.argv)
+    task_port = _extract_task_port(sys.argv)
+    if _invalid_task_invocation:
+        return None
+    from_file = task_port is not None
+    port = task_port if from_file else _extract_from_args(sys.argv)
     if port is None:
         port = _port_from_file(basename)
-        from_file = port is not None
+        from_file = from_file or port is not None
     if port is None:
         return None
     try:

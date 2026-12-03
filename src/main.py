@@ -284,6 +284,10 @@ def _main_impl() -> int:
             return 1
     else:
         probe = create_write_probe(dest_dir)
+        writeback.dbg(
+            f"elevation-check: needs_admin={needs_admin} "
+            f"probe_created={probe is not None} task_enabled={config.task}"
+        )
         if needs_admin or probe is None:
             task_scheduler.delete_args_file(BASENAME)
             elevate_args = [
@@ -293,7 +297,7 @@ def _main_impl() -> int:
             if probe is not None:
                 # Proven writable: silent task-scheduler elevation is safe.
                 elevate_args.append(f"/probe:{to_unc_path(probe)}")
-                elevate(BASENAME, elevate_args)
+                elevate(BASENAME, elevate_args, allow_task=config.task)
             else:
                 # Cannot prove write access: require an explicit UAC prompt.
                 elevate_force_uac(BASENAME, elevate_args)
@@ -391,6 +395,9 @@ def main() -> int:
     """Entry point. Relays output to the parent when running elevated."""
     writeback.dbg(f"main-entry argv={sys.argv!r}")
     writeback_child = writeback.activate_child(BASENAME)
+    if writeback.invalid_task_invocation():
+        writeback.dbg("invalid scheduled-task bootstrap")
+        return 1
     writeback.setup_console_streams(writeback_child)
     code = 0
     try:
