@@ -158,10 +158,11 @@ def test_task_run_lock_serializes_threads():
 def test_delete_task_removes_launcher(monkeypatch, tmp_path):
     _isolate(monkeypatch, tmp_path)
     exe = tmp_path / "PasteAsSymlinkWin.exe"
+    exe.write_bytes(b"MZ")
     task_scheduler.create_task("testtool", str(exe))
-    assert (tmp_path / "testtool_hidden.vbs").is_file()
-    assert task_scheduler.delete_task("testtool") is True
-    assert not (tmp_path / "testtool_hidden.vbs").exists()
+    assert (tmp_path / "testtool-elevation.vbs").is_file()
+    assert task_scheduler.delete_task("testtool", str(exe)) is True
+    assert not (tmp_path / "testtool-elevation.vbs").exists()
 
 
 def test_create_task_cleans_up_xml(monkeypatch, tmp_path):

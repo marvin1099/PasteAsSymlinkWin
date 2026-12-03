@@ -282,18 +282,29 @@ try {{
     return _run_powershell(script)
 
 
+def delete_task(basename: str, exe_path: str | None = None) -> bool:
+    """Delete the scheduled task and its launcher(s).
 
-def delete_task(basename: str) -> bool:
-    """Delete the scheduled task and its wscript launcher."""
+    ``exe_path`` identifies the protected launcher's installed location.
+    The temp-path launcher is also removed for cleanup of older versions.
+    """
     name = _task_name(basename)
-    result = subprocess.run(
-        ["schtasks", "/Delete", "/F", "/TN", name],
-        capture_output=True,
-        creationflags=subprocess.CREATE_NO_WINDOW,
-    )
-    with contextlib.suppress(OSError):
-        os.remove(_launcher_path(basename))
-    return result.returncode == 0
+    try:
+        result = subprocess.run(
+            ["schtasks", "/Delete", "/F", "/TN", name],
+            capture_output=True,
+            creationflags=subprocess.CREATE_NO_WINDOW,
+        )
+        deleted = result.returncode == 0
+    except OSError:
+        deleted = False
+    launcher_paths = [_legacy_launcher_path(basename)]
+    if exe_path:
+        launcher_paths.append(_launcher_path(basename, exe_path))
+    for path in launcher_paths:
+        with contextlib.suppress(OSError):
+            os.remove(path)
+    return deleted
 
 
 def write_port_file(basename: str, port: int) -> str:
