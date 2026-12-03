@@ -1,5 +1,6 @@
 """Tests for the wscript-launched hidden task (no console popup)."""
 
+import base64
 import os
 import subprocess
 import threading
@@ -25,6 +26,7 @@ def _fake_run(captured):
 
 def _isolate(monkeypatch, tmp_path):
     monkeypatch.setattr(task_scheduler.tempfile, "gettempdir", lambda: str(tmp_path))
+    monkeypatch.setattr(task_scheduler, "is_secure_task_target", lambda path: True)
     captured = {}
     monkeypatch.setattr(subprocess, "run", _fake_run(captured))
     return captured
@@ -32,6 +34,11 @@ def _isolate(monkeypatch, tmp_path):
 
 def _wscript():
     return os.path.join(os.environ.get("SYSTEMROOT", r"C:\Windows"), "System32", "wscript.exe")
+
+
+def _powershell_script(argv):
+    encoded = argv[argv.index("-EncodedCommand") + 1]
+    return base64.b64decode(encoded).decode("utf-16le")
 
 
 def test_create_task_action_is_wscript_with_launcher(monkeypatch, tmp_path):
@@ -54,16 +61,52 @@ def test_create_task_passes_source_arguments(monkeypatch, tmp_path):
     assert '"python.exe" "C:\\repo\\src\\main.py"' in xml
 
 
-def test_run_task_rewrites_missing_launcher(monkeypatch, tmp_path):
+def test_run_task_refuses_missing_protected_launcher(monkeypatch, tmp_path):
     captured = _isolate(monkeypatch, tmp_path)
     exe = tmp_path / "PasteAsSymlinkWin.exe"
+    exe.write_bytes(b"MZ")
     task_scheduler.create_task("testtool", str(exe))
-    launcher = tmp_path / "testtool_hidden.vbs"
+    launcher = tmp_path / "testtool-elevation.vbs"
     launcher.unlink()
-    assert task_scheduler.run_task("testtool", str(exe)) is True
-    assert launcher.is_file()
-    commands = [argv[1] for argv in captured["calls"] if argv[0] == "schtasks"]
-    assert "/End" in commands and "/Run" in commands
+    captured["calls"].clear()
+    assert task_scheduler.run_task("testtool", str(exe), 45678) is False
+    assert not captured["calls"]
+
+
+def test_run_task_runs_with_existing_protected_launcher(monkeypatch, tmp_path):
+    captured = _isolate(monkeypatch, tmp_path)
+    exe = tmp_path / "PasteAsSymlinkWin.exe"
+    exe.write_bytes(b"MZ")
+    task_scheduler._ensure_launcher("testtool", str(exe))
+    captured.setdefault("calls", []).clear()
+
+    assert task_scheduler.run_task("testtool", str(exe), 45678) is True
+    scripts = [
+        _powershell_script(argv)
+        for argv in captured["calls"]
+        if "-EncodedCommand" in argv
+    ]
+    assert len(scripts) == 1
+    assert ".Run([string[]]@('45678'))" in scripts[0]
+    assert "GetTask('testtoolelevationtask')" in scripts[0]
+
+
+def test_task_exists_requires_protected_launcher(monkeypatch, tmp_path):
+    monkeypatch.setattr(task_scheduler, "is_secure_task_target", lambda path: True)
+    captured = {}
+    monkeypatch.setattr(subprocess, "run", _fake_run(captured))
+    exe = tmp_path / "PasteAsSymlinkWin.exe"
+    exe.write_bytes(b"MZ")
+
+    assert not task_scheduler.task_exists("testtool", str(exe))
+    task_scheduler._ensure_launcher("testtool", str(exe))
+    assert task_scheduler.task_exists("testtool", str(exe))
+    assert captured["calls"][-1] == [
+        "schtasks",
+        "/Query",
+        "/TN",
+        "testtoolelevationtask",
+    ]
 
 
 def test_task_run_lock_serializes_threads():

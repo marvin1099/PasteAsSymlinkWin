@@ -258,25 +258,29 @@ def create_task(basename: str, exe_path: str, arguments: str = "") -> bool:
                 os.remove(xml_path)
 
 
-def run_task(basename: str, exe_path: str, arguments: str = "") -> bool:
-    """Run the scheduled task (ends any running instance first).
+def run_task(basename: str, exe_path: str, writeback_port: int) -> bool:
+    """Run the protected task, passing its writeback port through Arg0."""
+    if not is_secure_task_target(exe_path) or not os.path.isfile(
+        _launcher_path(basename, exe_path)
+    ):
+        return False
+    if not 1 <= writeback_port <= 65535:
+        return False
+    script = f"""\
+try {{
+    $ErrorActionPreference = 'Stop'
+    $service = New-Object -ComObject 'Schedule.Service'
+    $service.Connect()
+    $task = $service.GetFolder('\\').GetTask({_powershell_literal(_task_name(basename))})
+    $task.Run([string[]]@({_powershell_literal(str(writeback_port))})) | Out-Null
+    exit 0
+}} catch {{
+    [Console]::Error.WriteLine($_.Exception.Message)
+    exit 1
+}}
+"""
+    return _run_powershell(script)
 
-    The launcher is rewritten first so the action cannot point at a
-    missing script when the temp directory was cleaned.
-    """
-    _ensure_launcher(basename, exe_path)
-    name = _task_name(basename)
-    subprocess.run(
-        ["schtasks", "/End", "/TN", name],
-        capture_output=True,
-        creationflags=subprocess.CREATE_NO_WINDOW,
-    )
-    result = subprocess.run(
-        ["schtasks", "/Run", "/TN", name],
-        capture_output=True,
-        creationflags=subprocess.CREATE_NO_WINDOW,
-    )
-    return result.returncode == 0
 
 
 def delete_task(basename: str) -> bool:
