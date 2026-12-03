@@ -147,6 +147,49 @@ def test_activate_child_does_not_read_args_from_argv(monkeypatch, tmp_path):
     srv.close()
 
 
+def test_task_bootstrap_connects_and_removes_only_valid_port(monkeypatch):
+    srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    srv.bind(("127.0.0.1", 0))
+    srv.listen(1)
+    port = srv.getsockname()[1]
+    monkeypatch.setattr(
+        sys, "argv", ["PasteAsSymlinkWin", writeback.TASK_FLAG, str(port)]
+    )
+    monkeypatch.setattr(writeback, "_invalid_task_invocation", False)
+    monkeypatch.setattr(writeback, "_child_args", None)
+    monkeypatch.setattr(writeback, "_silent", False)
+
+    def server():
+        conn, _ = srv.accept()
+        reader = _LineReader(conn)
+        assert reader.read()["type"] == "start"
+        conn.sendall(b'{"type":"args","args":["/f","dest"],"silent":true}\n')
+        assert reader.read()["type"] == "finished"
+        conn.close()
+
+    t = threading.Thread(target=server, daemon=True)
+    t.start()
+
+    handle = writeback.activate_child("PasteAsSymlinkWin")
+    assert handle is not None
+    assert sys.argv == ["PasteAsSymlinkWin"]
+    assert writeback.child_args() == ["/f", "dest"]
+    handle.finish(0)
+    t.join(5)
+    srv.close()
+
+
+def test_task_bootstrap_rejects_extra_arguments(monkeypatch):
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["PasteAsSymlinkWin", writeback.TASK_FLAG, "54321", "/restart"],
+    )
+    monkeypatch.setattr(writeback, "_invalid_task_invocation", False)
+    assert writeback.activate_child("PasteAsSymlinkWin") is None
+    assert writeback.invalid_task_invocation()
+
+
 def test_run_writeback_parent_sends_args(capsys):
     received = {}
 

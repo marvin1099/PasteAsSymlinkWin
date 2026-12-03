@@ -62,3 +62,37 @@ def test_remove_probe_arg_tolerates_missing_and_unrelated_args(tmp_path):
     unrelated.write_text("x", encoding="utf-8")
     elevation._remove_probe_arg(["/restart", f"/probe:{missing}", str(unrelated)])
     assert unrelated.exists()
+
+
+def test_disabled_task_setting_uses_uac_fallback(monkeypatch):
+    calls = []
+    monkeypatch.setattr(elevation, "get_launch_command", lambda: (r"C:\tool.exe", ""))
+    monkeypatch.setattr(elevation, "get_exe_path", lambda: r"C:\tool.exe")
+    monkeypatch.setattr(
+        elevation.task_scheduler, "is_secure_task_target", lambda path: True
+    )
+    monkeypatch.setattr(
+        elevation.task_scheduler,
+        "task_exists",
+        lambda *args: (_ for _ in ()).throw(AssertionError("task must be skipped")),
+    )
+    monkeypatch.setattr(elevation, "is_admin", lambda: False)
+    monkeypatch.setattr(elevation.writeback, "should_relay", lambda: False)
+    monkeypatch.setattr(
+        elevation,
+        "_launch_uac",
+        lambda command, task_args, args: calls.append(
+            ("uac", command, task_args, args)
+        )
+        or False,
+    )
+    monkeypatch.setattr(
+        elevation, "_exit_process", lambda code: calls.append(("exit", code))
+    )
+
+    elevation.elevate("tool", [r"C:\destination"], allow_task=False)
+
+    assert calls == [
+        ("uac", r"C:\tool.exe", "", [r"C:\destination"]),
+        ("exit", 1),
+    ]
