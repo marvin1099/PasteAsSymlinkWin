@@ -5,10 +5,10 @@ from src.vbs_launcher import write_hidden_launcher
 
 def test_content_hides_waits_and_sets_cwd(tmp_path):
     path = str(tmp_path / "hide.vbs")
-    cwd = r"C:\Program Files\mklinktool"
+    cwd = r"C:\Program Files\PasteAsSymlinkWin"
     assert write_hidden_launcher(path, cwd) == path
     content = (tmp_path / "hide.vbs").read_text(encoding="utf-8")
-    assert 'WShell.CurrentDirectory = "C:\\Program Files\\mklinktool"' in content
+    assert 'WShell.CurrentDirectory = "C:\\Program Files\\PasteAsSymlinkWin"' in content
     assert "WShell.Run cmd, 0, True" in content
     assert 'CreateObject("WScript.Shell")' in content
 

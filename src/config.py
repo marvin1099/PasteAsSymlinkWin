@@ -8,19 +8,32 @@ import os
 # create a console window (or hides the one Windows makes). CLI invocation
 # goes through CLI_SHIM_NAME (batch shim on PATH) or the exe directly.
 
-APP_EXE_NAME = "mklinktool.exe"
-CLI_SHIM_NAME = "mklinktool.bat"
-LEGACY_EXE_NAME = "mklinktoolw.exe"  # intermediate windowed build
-SETUP_EXE_NAME = "mklinktool-setup.exe"  # standalone installer (install/repair/uninstall)
+APP_BASENAME = "PasteAsSymlinkWin"
+LEGACY_BASENAME = "mklinktool"
+
+APP_EXE_NAME = f"{APP_BASENAME}.exe"
+CLI_SHIM_NAME = f"{APP_BASENAME}.bat"
+SETUP_EXE_NAME = "PasteAsSymlinkWin-setup.exe"  # standalone installer (install/repair/uninstall)
 # wscript wrapper (written at install time) that runs the uninstall command
 # hidden so Apps & Features never flashes a console window.
-HIDDEN_LAUNCHER_NAME = "mklinktool-hidden.vbs"
+HIDDEN_LAUNCHER_NAME = f"{APP_BASENAME}-hidden.vbs"
+
+# Files from earlier branded builds that need migration or cleanup.
+LEGACY_INSTALL_FILES = (
+    f"{LEGACY_BASENAME}.conf",
+    f"{LEGACY_BASENAME}.exe",
+    f"{LEGACY_BASENAME}w.exe",
+    f"{LEGACY_BASENAME}.bat",
+    f"{LEGACY_BASENAME}-setup.exe",
+    f"{LEGACY_BASENAME}-hidden.vbs",
+    f"{LEGACY_BASENAME}.ico",
+)
 
 
 class Config:
     """Manages the tool's INI configuration file."""
 
-    def __init__(self, install_dir: str, basename: str = "mklinktool"):
+    def __init__(self, install_dir: str, basename: str = APP_BASENAME):
         self.install_dir = install_dir
         self.basename = basename
         self.path = os.path.join(install_dir, f"{basename}.conf")

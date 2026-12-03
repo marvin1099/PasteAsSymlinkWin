@@ -1,8 +1,8 @@
-"""Installation wizard and installer core (used only by mklinktool-setup.exe).
+"""Installation wizard and installer core (used only by PasteAsSymlinkWin-setup.exe).
 
 The setup executable embeds the tool bundle as a payload and copies it into
 the install location; it also copies itself next to the tool so uninstall
-and repair stay available offline. The tool (mklinktool.exe) never runs
+and repair stay available offline. The tool (PasteAsSymlinkWin.exe) never runs
 any of this - it only delegates to the setup executable.
 """
 
@@ -16,7 +16,8 @@ from src.config import (
     APP_EXE_NAME,
     CLI_SHIM_NAME,
     HIDDEN_LAUNCHER_NAME,
-    LEGACY_EXE_NAME,
+    LEGACY_BASENAME,
+    LEGACY_INSTALL_FILES,
     SETUP_EXE_NAME,
     Config,
 )
@@ -65,6 +66,49 @@ def _default_user_path(basename: str) -> str:
 def _default_allusers_path(basename: str) -> str:
     pf = os.environ.get("PROGRAMFILES", r"C:\Program Files")
     return os.path.join(pf, basename)
+
+
+def _load_install_config(install_dir: str, basename: str) -> Config:
+    """Load current settings, falling back to the previous branded config."""
+    config = Config(install_dir, basename)
+    if config.load() or basename == LEGACY_BASENAME:
+        return config
+    legacy = Config(install_dir, LEGACY_BASENAME)
+    if legacy.load():
+        return legacy
+    return config
+
+
+def _remove_legacy_files(install_dir: str) -> None:
+    """Remove files left by the previous product branding after migration."""
+    for name in LEGACY_INSTALL_FILES:
+        with contextlib.suppress(OSError):
+            os.remove(os.path.join(install_dir, name))
+
+
+def _is_allusers_install(install_dir: str, basename: str) -> bool:
+    """Infer install scope from config or the standard install folders."""
+    config = _load_install_config(install_dir, basename)
+    if config.load():
+        return config.all_users
+    expected = (
+        _default_allusers_path(basename),
+        _default_allusers_path(LEGACY_BASENAME),
+    )
+    norm_install_dir = os.path.normcase(os.path.normpath(install_dir))
+    return norm_install_dir in {
+        os.path.normcase(os.path.normpath(path)) for path in expected
+    }
+
+
+def _existing_install_for_scope(basename: str, all_users: bool) -> str | None:
+    """Return a detected install only when it matches the requested scope."""
+    install_dir = _existing_install(basename)
+    if not install_dir:
+        return None
+    if _is_allusers_install(install_dir, basename) != all_users:
+        return None
+    return install_dir
 
 
 class _InstallerDialog:
@@ -463,7 +507,7 @@ def _do_install(basename: str, cfg: dict) -> None:
     if frozen:
         payload = _payload_dir()
         if payload is None:
-            print("ERROR: installer payload missing - mklinktool-setup.exe is broken.")
+            print("ERROR: installer payload missing - PasteAsSymlinkWin-setup.exe is broken.")
             sys.exit(1)
         _copy_payload(install_dir, basename, payload)
         script_dest = os.path.join(install_dir, APP_EXE_NAME)
@@ -502,6 +546,8 @@ def _do_install(basename: str, cfg: dict) -> None:
     else:
         remove_context_menu()
 
+    if basename != LEGACY_BASENAME:
+        task_scheduler.delete_task(LEGACY_BASENAME)
     if cfg["use_task"]:
         task_scheduler.create_task(basename, task_command, task_args)
     else:
@@ -510,7 +556,12 @@ def _do_install(basename: str, cfg: dict) -> None:
     if cfg["add_to_path"]:
         add_to_path(install_dir, all_users=all_users)
 
+    if basename != LEGACY_BASENAME:
+        remove_uninstall_entry(all_users=False)
+        remove_uninstall_entry(all_users=True)
     add_uninstall_entry(install_dir, script_dest, all_users=all_users, command=cmd_prefix)
+    if basename != LEGACY_BASENAME:
+        _remove_legacy_files(install_dir)
 
 
 def run_installer(basename: str, *, reinstall: bool = False) -> None:
@@ -526,8 +577,7 @@ def run_installer(basename: str, *, reinstall: bool = False) -> None:
     if dialog.uninstall_requested:
         installed_loc = _installed_from_self(basename) or _existing_install(basename)
         if installed_loc:
-            cfg_inst = Config(installed_loc, basename)
-            cfg_inst.load()
+            cfg_inst = _load_install_config(installed_loc, basename)
             run_uninstaller(basename, installed_loc, cfg_inst.task)
         else:
             _topmost_msgbox(
@@ -558,10 +608,14 @@ def run_installer_silent(basename: str, *, all_users: bool = True) -> None:
     silent upgrade or repair never resets the user's configuration. The
     scope stays whatever the caller asked for (/nogui vs /noguiall).
     """
+    existing_dir = _existing_install_for_scope(basename, all_users)
     cfg = {
-        "install_dir": _default_allusers_path(basename)
-        if all_users
-        else _default_user_path(basename),
+        "install_dir": existing_dir
+        or (
+            _default_allusers_path(basename)
+            if all_users
+            else _default_user_path(basename)
+        ),
         "all_users": all_users,
         "use_task": all_users,
         "admin_free": not all_users,
@@ -573,7 +627,7 @@ def run_installer_silent(basename: str, *, all_users: bool = True) -> None:
         "admin_file_opts": "/f /h",
         "admin_folder_opts": "/d",
     }
-    existing = Config(cfg["install_dir"], basename)
+    existing = _load_install_config(cfg["install_dir"], basename)
     if existing.load():
         cfg.update(
             use_task=existing.task,
@@ -590,9 +644,9 @@ def run_installer_silent(basename: str, *, all_users: bool = True) -> None:
 
 
 def _write_cli_shim(install_dir: str, command: str, command_args: str = "") -> None:
-    """Write the mklinktool.bat CLI shim so shells get CLI semantics.
+    """Write the PasteAsSymlinkWin.bat CLI shim so shells get CLI semantics.
 
-    The shim gives cmd/PowerShell a stable ``mklinktool`` command with
+    The shim gives cmd/PowerShell a stable ``PasteAsSymlinkWin`` command with
     inherited std handles and exit codes; the console exe itself blocks
     shells normally.
     """
@@ -622,11 +676,6 @@ def _copy_payload(install_dir: str, basename: str, payload: str) -> None:
     dst_n = os.path.normcase(os.path.normpath(install_dir))
     if src_n != dst_n:
         shutil.copytree(payload, install_dir, dirs_exist_ok=True)
-    # Upgrade path: drop the exe of the intermediate windowed build.
-    legacy = os.path.join(install_dir, LEGACY_EXE_NAME)
-    if os.path.isfile(legacy):
-        with contextlib.suppress(OSError):
-            os.remove(legacy)
     _write_cli_shim(install_dir, os.path.join(install_dir, APP_EXE_NAME))
 
 
@@ -641,8 +690,11 @@ def _installed_from_self(basename: str) -> str | None:
     if not getattr(sys, "frozen", False):
         return None
     here = os.path.dirname(os.path.abspath(sys.executable))
-    if os.path.isfile(os.path.join(here, f"{basename}.conf")) or os.path.isfile(
-        os.path.join(here, APP_EXE_NAME)
+    if (
+        os.path.isfile(os.path.join(here, f"{basename}.conf"))
+        or os.path.isfile(os.path.join(here, f"{LEGACY_BASENAME}.conf"))
+        or os.path.isfile(os.path.join(here, APP_EXE_NAME))
+        or os.path.isfile(os.path.join(here, f"{LEGACY_BASENAME}.exe"))
     ):
         return here
     return None
@@ -657,15 +709,23 @@ def _existing_install(basename: str) -> str | None:
     loc = get_installed_location()
     if loc and os.path.isdir(loc):
         return loc
-    for path in (_default_user_path(basename), _default_allusers_path(basename)):
-        if os.path.isfile(os.path.join(path, f"{basename}.conf")):
+    candidates = (
+        _default_user_path(basename),
+        _default_allusers_path(basename),
+        _default_user_path(LEGACY_BASENAME),
+        _default_allusers_path(LEGACY_BASENAME),
+    )
+    for path in candidates:
+        if os.path.isfile(os.path.join(path, f"{basename}.conf")) or os.path.isfile(
+            os.path.join(path, f"{LEGACY_BASENAME}.conf")
+        ):
             return path
     return None
 
 
 def _config_as_cfg(install_dir: str, basename: str) -> dict | None:
     """Translate an installed config into wizard cfg values (None if absent)."""
-    config = Config(install_dir, basename)
+    config = _load_install_config(install_dir, basename)
     if not config.load():
         return None
     return {
@@ -687,14 +747,12 @@ def run_repair(basename: str) -> None:
     """Repair an installation: re-copy tool files, re-register, keep settings."""
     install_dir = _installed_from_self(basename) or _existing_install(basename)
     if not install_dir:
-        print("No installation found to repair. Run mklinktool-setup.exe to install.")
+        print("No installation found to repair. Run PasteAsSymlinkWin-setup.exe to install.")
         return
     cfg = _config_as_cfg(install_dir, basename)
     if cfg is None:
         # Config lost but files present: rebuild it from the detected scope.
-        all_users = os.path.normcase(install_dir) == os.path.normcase(
-            _default_allusers_path(basename)
-        )
+        all_users = _is_allusers_install(install_dir, basename)
         cfg = {
             "install_dir": install_dir,
             "all_users": all_users,
@@ -725,11 +783,9 @@ def run_uninstaller(
     so the uninstall relaunches through UAC exactly like the installer
     does instead of leaving a half-removed installation behind.
     """
-    config = Config(install_dir, basename)
+    config = _load_install_config(install_dir, basename)
     if not config.load():
-        config.all_users = os.path.normcase(install_dir) == os.path.normcase(
-            _default_allusers_path(basename)
-        )
+        config.all_users = _is_allusers_install(install_dir, basename)
 
     if not is_admin() and config.all_users:
         elev_flags = ["/uninstall"] + (["/nogui"] if quiet else [])
@@ -739,6 +795,8 @@ def run_uninstaller(
     # Remove stale registrations too; older configs may say the task is
     # disabled even though an earlier install left it behind.
     task_scheduler.delete_task(basename)
+    if basename != LEGACY_BASENAME:
+        task_scheduler.delete_task(LEGACY_BASENAME)
 
     from src.context_menu import remove_context_menu
 
@@ -763,9 +821,9 @@ def run_uninstaller(
         f"{basename}.ico",
         CLI_SHIM_NAME,
         HIDDEN_LAUNCHER_NAME,
-        LEGACY_EXE_NAME,
         APP_EXE_NAME,
         SETUP_EXE_NAME,
+        *LEGACY_INSTALL_FILES,
     ):
         path = os.path.join(install_dir, name)
         if os.path.isfile(path):

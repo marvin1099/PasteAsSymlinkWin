@@ -16,7 +16,7 @@ import os
 _TEMPLATE = '''\
 Dim WShell
 Set WShell = CreateObject("WScript.Shell")
-Rem mklinktool hidden launcher: argument 0 is the program, the rest are its arguments.
+Rem PasteAsSymlinkWin hidden launcher: argument 0 is the program, the rest are its arguments.
 WShell.CurrentDirectory = "{cwd}"
 Dim cmd, i
 cmd = """" & WScript.Arguments(0) & """"

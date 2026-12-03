@@ -5,7 +5,20 @@ import os
 import sys
 import winreg
 
-BASENAME = "mklinktool"
+from src.config import APP_BASENAME, LEGACY_BASENAME
+
+BASENAME = APP_BASENAME
+
+_MENU_KEYS = (
+    rf"Directory\shell\{APP_BASENAME}",
+    rf"Directory\Background\shell\{APP_BASENAME}",
+)
+_LEGACY_MENU_KEYS = (
+    r"Directory\shell\SysLink",
+    r"Directory\Background\shell\SysLink",
+    rf"Directory\shell\{LEGACY_BASENAME}",
+    rf"Directory\Background\shell\{LEGACY_BASENAME}",
+)
 
 
 def _exe_command(exe_path: str) -> str:
@@ -59,10 +72,10 @@ def add_context_menu(exe_path: str, file_opts: str = "", folder_opts: str = "") 
     if full_opts:
         full_opts = full_opts + " "
 
-    entries = [
-        (r"Directory\shell\SysLink", "Create Symlinks Here", icon),
-        (r"Directory\Background\shell\SysLink", "Create Symlinks Here", icon),
-    ]
+    # Remove the old generic SysLink entry so an upgrade cannot leave a
+    # duplicate/stale menu item pointing at the previous executable name.
+    _remove_keys(_LEGACY_MENU_KEYS)
+    entries = [(key, "Create Symlinks Here", icon) for key in _MENU_KEYS]
 
     for subkey, label, ico in entries:
         for root in (winreg.HKEY_CLASSES_ROOT, winreg.HKEY_CURRENT_USER):
@@ -74,11 +87,12 @@ def add_context_menu(exe_path: str, file_opts: str = "", folder_opts: str = "") 
 
 
 def remove_context_menu() -> None:
-    """Remove classic context menu entries (machine-wide and per-user)."""
-    keys = [
-        r"Directory\shell\SysLink",
-        r"Directory\Background\shell\SysLink",
-    ]
+    """Remove current and legacy classic context-menu entries."""
+    _remove_keys((*_MENU_KEYS, *_LEGACY_MENU_KEYS))
+
+
+def _remove_keys(keys: tuple[str, ...]) -> None:
+    """Remove shell keys from both the merged and per-user classes hives."""
     for root in (winreg.HKEY_CLASSES_ROOT, winreg.HKEY_CURRENT_USER):
         for subkey in keys:
             full_subkey = (

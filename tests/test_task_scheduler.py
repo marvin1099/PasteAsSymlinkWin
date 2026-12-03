@@ -36,7 +36,7 @@ def _wscript():
 
 def test_create_task_action_is_wscript_with_launcher(monkeypatch, tmp_path):
     captured = _isolate(monkeypatch, tmp_path)
-    exe = tmp_path / "mklinktool.exe"
+    exe = tmp_path / "PasteAsSymlinkWin.exe"
     assert task_scheduler.create_task("testtool", str(exe)) is True
 
     xml = captured["xml"]
@@ -56,7 +56,7 @@ def test_create_task_passes_source_arguments(monkeypatch, tmp_path):
 
 def test_run_task_rewrites_missing_launcher(monkeypatch, tmp_path):
     captured = _isolate(monkeypatch, tmp_path)
-    exe = tmp_path / "mklinktool.exe"
+    exe = tmp_path / "PasteAsSymlinkWin.exe"
     task_scheduler.create_task("testtool", str(exe))
     launcher = tmp_path / "testtool_hidden.vbs"
     launcher.unlink()
@@ -114,7 +114,7 @@ def test_task_run_lock_serializes_threads():
 
 def test_delete_task_removes_launcher(monkeypatch, tmp_path):
     _isolate(monkeypatch, tmp_path)
-    exe = tmp_path / "mklinktool.exe"
+    exe = tmp_path / "PasteAsSymlinkWin.exe"
     task_scheduler.create_task("testtool", str(exe))
     assert (tmp_path / "testtool_hidden.vbs").is_file()
     assert task_scheduler.delete_task("testtool") is True
@@ -123,7 +123,7 @@ def test_delete_task_removes_launcher(monkeypatch, tmp_path):
 
 def test_create_task_cleans_up_xml(monkeypatch, tmp_path):
     _isolate(monkeypatch, tmp_path)
-    exe = tmp_path / "mklinktool.exe"
+    exe = tmp_path / "PasteAsSymlinkWin.exe"
     task_scheduler.create_task("testtool", str(exe))
     assert not (tmp_path / "testtool_task.xml").exists()
 

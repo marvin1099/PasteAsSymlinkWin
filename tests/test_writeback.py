@@ -40,15 +40,15 @@ def test_extract_from_args_no_flag():
 
 def test_port_from_file(tmp_path, monkeypatch):
     monkeypatch.setattr("tempfile.gettempdir", lambda: str(tmp_path))
-    (tmp_path / "mklinktool.port").write_text("65432\n", encoding="utf-8")
-    assert writeback._port_from_file("mklinktool") == 65432
+    (tmp_path / "PasteAsSymlinkWin.port").write_text("65432\n", encoding="utf-8")
+    assert writeback._port_from_file("PasteAsSymlinkWin") == 65432
 
 
 def test_port_from_file_missing_or_garbage(tmp_path, monkeypatch):
     monkeypatch.setattr("tempfile.gettempdir", lambda: str(tmp_path))
-    assert writeback._port_from_file("mklinktool") is None
-    (tmp_path / "mklinktool.port").write_text("not-a-port\n", encoding="utf-8")
-    assert writeback._port_from_file("mklinktool") is None
+    assert writeback._port_from_file("PasteAsSymlinkWin") is None
+    (tmp_path / "PasteAsSymlinkWin.port").write_text("not-a-port\n", encoding="utf-8")
+    assert writeback._port_from_file("PasteAsSymlinkWin") is None
 
 
 def test_socket_stream_and_finish_send_messages():
@@ -71,10 +71,10 @@ def test_activate_child_redirects_and_finishes(monkeypatch):
     srv.listen(1)
     port = srv.getsockname()[1]
 
-    monkeypatch.setattr(sys, "argv", ["mklinktool", "/f", writeback.FLAG, str(port)])
-    handle = writeback.activate_child("mklinktool")
+    monkeypatch.setattr(sys, "argv", ["PasteAsSymlinkWin", "/f", writeback.FLAG, str(port)])
+    handle = writeback.activate_child("PasteAsSymlinkWin")
     assert handle is not None
-    assert sys.argv == ["mklinktool", "/f"]
+    assert sys.argv == ["PasteAsSymlinkWin", "/f"]
     assert isinstance(sys.stdout, writeback._SocketStream)
 
     conn, _ = srv.accept()
@@ -87,8 +87,8 @@ def test_activate_child_redirects_and_finishes(monkeypatch):
 
 
 def test_activate_child_returns_none_without_flag(monkeypatch):
-    monkeypatch.setattr(sys, "argv", ["mklinktool", "/f", "dest"])
-    assert writeback.activate_child("mklinktool") is None
+    monkeypatch.setattr(sys, "argv", ["PasteAsSymlinkWin", "/f", "dest"])
+    assert writeback.activate_child("PasteAsSymlinkWin") is None
 
 
 def test_activate_child_receives_args_from_port_file(monkeypatch, tmp_path):
@@ -98,8 +98,8 @@ def test_activate_child_receives_args_from_port_file(monkeypatch, tmp_path):
     srv.bind(("127.0.0.1", 0))
     srv.listen(1)
     port = srv.getsockname()[1]
-    (tmp_path / "mklinktool.port").write_text(f"{port}\n", encoding="utf-8")
-    monkeypatch.setattr(sys, "argv", ["mklinktool"])
+    (tmp_path / "PasteAsSymlinkWin.port").write_text(f"{port}\n", encoding="utf-8")
+    monkeypatch.setattr(sys, "argv", ["PasteAsSymlinkWin"])
     writeback._child_args = None
 
     def server():
@@ -113,7 +113,7 @@ def test_activate_child_receives_args_from_port_file(monkeypatch, tmp_path):
     t = threading.Thread(target=server, daemon=True)
     t.start()
 
-    handle = writeback.activate_child("mklinktool")
+    handle = writeback.activate_child("PasteAsSymlinkWin")
     assert handle is not None
     assert writeback.child_args() == ["/f", "dest"]
     assert writeback.is_silent() is True
@@ -130,13 +130,13 @@ def test_activate_child_does_not_read_args_from_argv(monkeypatch, tmp_path):
     srv.bind(("127.0.0.1", 0))
     srv.listen(1)
     port = srv.getsockname()[1]
-    monkeypatch.setattr(sys, "argv", ["mklinktool", "/f", writeback.FLAG, str(port)])
+    monkeypatch.setattr(sys, "argv", ["PasteAsSymlinkWin", "/f", writeback.FLAG, str(port)])
     writeback._child_args = None
 
-    handle = writeback.activate_child("mklinktool")
+    handle = writeback.activate_child("PasteAsSymlinkWin")
     assert handle is not None
     assert writeback.child_args() is None
-    assert sys.argv == ["mklinktool", "/f"]
+    assert sys.argv == ["PasteAsSymlinkWin", "/f"]
 
     conn, _ = srv.accept()
     reader = _LineReader(conn)

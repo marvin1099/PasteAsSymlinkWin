@@ -1,7 +1,10 @@
 """Tests for context menu command building (uv-launcher regression)."""
 
 import sys
+from types import SimpleNamespace
 
+from src import context_menu
+from src.config import APP_BASENAME
 from src.context_menu import _exe_command
 
 
@@ -18,7 +21,7 @@ def test_py_script_runs_via_python(tmp_path, monkeypatch):
 def test_launcher_exe_runs_directly(tmp_path, monkeypatch):
     """uv/pip launcher exe → direct invocation, not via python."""
     monkeypatch.delattr(sys, "frozen", raising=False)
-    launcher = tmp_path / "mklinktool.exe"
+    launcher = tmp_path / "PasteAsSymlinkWin.exe"
     launcher.write_bytes(b"MZ")
     cmd = _exe_command(str(launcher))
     assert cmd == f'"{launcher}"'
@@ -26,5 +29,49 @@ def test_launcher_exe_runs_directly(tmp_path, monkeypatch):
 
 def test_frozen_runs_directly(monkeypatch):
     monkeypatch.setattr(sys, "frozen", True, raising=False)
-    cmd = _exe_command(r"C:\Program Files\mklinktool\mklinktool.exe")
-    assert cmd == '"C:\\Program Files\\mklinktool\\mklinktool.exe"'
+    cmd = _exe_command(rf"C:\Program Files\{APP_BASENAME}\{APP_BASENAME}.exe")
+    assert cmd == rf'"C:\Program Files\{APP_BASENAME}\{APP_BASENAME}.exe"'
+
+
+def test_add_context_menu_uses_branded_key_and_removes_syslink(monkeypatch):
+    created = []
+    deleted = []
+
+    def create_key(root, path, *_args):
+        created.append((root, path))
+        return (root, path)
+
+    fake_winreg = SimpleNamespace(
+        HKEY_CLASSES_ROOT=1,
+        HKEY_CURRENT_USER=2,
+        KEY_ALL_ACCESS=3,
+        REG_SZ=4,
+        CreateKeyEx=create_key,
+        SetValueEx=lambda *_args: None,
+        CloseKey=lambda *_args: None,
+        DeleteKeyEx=lambda root, path: deleted.append((root, path)),
+    )
+    monkeypatch.setattr(context_menu, "winreg", fake_winreg)
+
+    context_menu.add_context_menu(r"C:\Program Files\PasteAsSymlinkWin.exe")
+
+    paths = [path for _, path in created]
+    assert rf"Directory\shell\{APP_BASENAME}" in paths
+    assert rf"Directory\Background\shell\{APP_BASENAME}" in paths
+    assert (1, r"Directory\shell\SysLink") in deleted
+    assert (1, r"Directory\Background\shell\SysLink") in deleted
+
+
+def test_remove_context_menu_cleans_current_and_legacy_keys(monkeypatch):
+    deleted = []
+    fake_winreg = SimpleNamespace(
+        HKEY_CLASSES_ROOT=1,
+        HKEY_CURRENT_USER=2,
+        DeleteKeyEx=lambda root, path: deleted.append((root, path)),
+    )
+    monkeypatch.setattr(context_menu, "winreg", fake_winreg)
+
+    context_menu.remove_context_menu()
+
+    assert (1, rf"Directory\shell\{APP_BASENAME}") in deleted
+    assert (1, r"Directory\shell\SysLink") in deleted

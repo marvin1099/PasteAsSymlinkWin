@@ -1,4 +1,4 @@
-"""mklinktool-setup - installer entry point (install / repair / uninstall).
+"""PasteAsSymlinkWin-setup - installer entry point (install / repair / uninstall).
 
 The setup executable is a onefile console build that carries the tool
 bundle as an embedded payload and places it where it belongs:
@@ -17,18 +17,19 @@ otherwise hide the console so only the wizard shows.
 import sys
 
 from src import writeback
+from src.config import APP_BASENAME
 
-BASENAME = "mklinktool"
+BASENAME = APP_BASENAME
 
 SETUP_HELP = """PasteAsSymlinkWin Setup - Usage:
-  mklinktool-setup.exe                   Interactive install wizard
-  mklinktool-setup.exe /nogui            Silent install (current user)
-  mklinktool-setup.exe /noguiall         Silent install (all users, admin)
-  mklinktool-setup.exe /repair           Repair installation (keeps settings)
-  mklinktool-setup.exe /uninstall        Uninstall (asks for confirmation)
-  mklinktool-setup.exe /uninstall /nogui Uninstall silently
-  mklinktool-setup.exe /help             Show this help
-  mklinktool-setup.exe /?                Show this help
+  PasteAsSymlinkWin-setup.exe                   Interactive install wizard
+  PasteAsSymlinkWin-setup.exe /nogui            Silent install (current user)
+  PasteAsSymlinkWin-setup.exe /noguiall         Silent install (all users, admin)
+  PasteAsSymlinkWin-setup.exe /repair           Repair installation (keeps settings)
+  PasteAsSymlinkWin-setup.exe /uninstall        Uninstall (asks for confirmation)
+  PasteAsSymlinkWin-setup.exe /uninstall /nogui Uninstall silently
+  PasteAsSymlinkWin-setup.exe /help             Show this help
+  PasteAsSymlinkWin-setup.exe /?                Show this help
 
 The wizard also offers Uninstall when an installation is detected.
 """
@@ -63,6 +64,7 @@ def _main_impl() -> None:
         return
 
     from src.installer import (
+        _load_install_config,
         run_installer,
         run_installer_silent,
         run_repair,
@@ -70,7 +72,6 @@ def _main_impl() -> None:
     )
 
     if mode == "uninstall":
-        from src.config import Config
         from src.installer import _existing_install, _installed_from_self
 
         quiet = "/nogui" in sys.argv
@@ -81,8 +82,7 @@ def _main_impl() -> None:
         if not install_dir:
             print("No installation found to uninstall.")
             return
-        config = Config(install_dir, BASENAME)
-        config.load()
+        config = _load_install_config(install_dir, BASENAME)
         run_uninstaller(BASENAME, install_dir, config.task, quiet=quiet)
         return
 

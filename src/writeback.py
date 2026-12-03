@@ -40,12 +40,12 @@ class _NullStream:
 
 
 def dbg(msg: str) -> None:
-    """Append a diagnostic line when MKLINKTOOL_DEBUG is set."""
-    if os.environ.get("MKLINKTOOL_DEBUG"):
+    """Append a diagnostic line when PASTEASSYMLINKWIN_DEBUG is set."""
+    if os.environ.get("PASTEASSYMLINKWIN_DEBUG"):
         try:
             import tempfile
 
-            path = os.path.join(tempfile.gettempdir(), "mklinktool_debug.log")
+            path = os.path.join(tempfile.gettempdir(), "PasteAsSymlinkWin_debug.log")
             with open(path, "a", encoding="utf-8") as f:
                 f.write(msg + "\n")
         except OSError:

@@ -16,7 +16,7 @@ class TestPortableMode:
 
     def test_without_config_runs_with_defaults(self, monkeypatch, tmp_path, capsys):
         self._isolate(monkeypatch, tmp_path)
-        monkeypatch.setattr(sys, "argv", ["mklinktool", "/noclip"])
+        monkeypatch.setattr(sys, "argv", ["PasteAsSymlinkWin", "/noclip"])
         errors = []
         monkeypatch.setattr(
             mainmod, "_show_error", lambda title, msg: errors.append(title)
@@ -24,11 +24,11 @@ class TestPortableMode:
         assert mainmod._main_impl() == 1
         # Reaches the normal "no destination" path without the wizard.
         assert errors == ["No destination path"]
-        assert not (tmp_path / "mklinktool.conf").exists()
+        assert not (tmp_path / "PasteAsSymlinkWin.conf").exists()
 
     def test_no_config_never_writes_a_conf(self, monkeypatch, tmp_path, capsys):
         self._isolate(monkeypatch, tmp_path)
-        monkeypatch.setattr(sys, "argv", ["mklinktool"])
+        monkeypatch.setattr(sys, "argv", ["PasteAsSymlinkWin"])
         monkeypatch.setattr(mainmod, "_show_error", lambda title, msg: None)
         assert mainmod._main_impl() == 1
         assert list(tmp_path.iterdir()) == []
@@ -36,7 +36,7 @@ class TestPortableMode:
 
 class TestSetupDelegation:
     def test_launch_setup_builds_command(self, monkeypatch, tmp_path):
-        setup = tmp_path / "mklinktool-setup.exe"
+        setup = tmp_path / "PasteAsSymlinkWin-setup.exe"
         setup.write_text("", encoding="utf-8")
         monkeypatch.setattr(mainmod, "_find_setup_exe", lambda d: str(setup))
         monkeypatch.setattr(
@@ -47,7 +47,7 @@ class TestSetupDelegation:
         assert captured == [[str(setup), "/uninstall", "/nogui"]]
 
     def test_launch_setup_without_args(self, monkeypatch, tmp_path):
-        setup = tmp_path / "mklinktool-setup.exe"
+        setup = tmp_path / "PasteAsSymlinkWin-setup.exe"
         setup.write_text("", encoding="utf-8")
         monkeypatch.setattr(mainmod, "_find_setup_exe", lambda d: str(setup))
         monkeypatch.setattr(
@@ -67,7 +67,7 @@ class TestSetupDelegation:
     ):
         install_dir = tmp_path / "inst"
         install_dir.mkdir()
-        setup = install_dir / "mklinktool-setup.exe"
+        setup = install_dir / "PasteAsSymlinkWin-setup.exe"
         setup.write_text("", encoding="utf-8")
         monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "no"))
         monkeypatch.setenv("PROGRAMFILES", str(tmp_path / "no"))
@@ -85,7 +85,7 @@ class TestConfigFlags:
     @staticmethod
     def _prep(monkeypatch, tmp_path):
         TestPortableMode._isolate(monkeypatch, tmp_path)
-        conf = tmp_path / "mklinktool.conf"
+        conf = tmp_path / "PasteAsSymlinkWin.conf"
         conf.write_text("[settings]\n", encoding="utf-8")
         launched = []
         monkeypatch.setattr(
@@ -95,7 +95,7 @@ class TestConfigFlags:
 
     def test_resetconfig_deletes_and_stops(self, monkeypatch, tmp_path, capsys):
         conf, launched = self._prep(monkeypatch, tmp_path)
-        monkeypatch.setattr(sys, "argv", ["mklinktool", "/resetconfig"])
+        monkeypatch.setattr(sys, "argv", ["PasteAsSymlinkWin", "/resetconfig"])
         assert mainmod._main_impl() == 0
         assert not conf.exists()
         assert launched == []
@@ -103,20 +103,20 @@ class TestConfigFlags:
 
     def test_reconfigure_deletes_and_launches_setup(self, monkeypatch, tmp_path):
         conf, launched = self._prep(monkeypatch, tmp_path)
-        monkeypatch.setattr(sys, "argv", ["mklinktool", "/reconfigure"])
+        monkeypatch.setattr(sys, "argv", ["PasteAsSymlinkWin", "/reconfigure"])
         assert mainmod._main_impl() == 0
         assert not conf.exists()
         assert launched == [[]]
 
     def test_uninstall_flag_delegates_to_setup(self, monkeypatch, tmp_path):
         _conf, launched = self._prep(monkeypatch, tmp_path)
-        monkeypatch.setattr(sys, "argv", ["mklinktool", "/uninstall", "/nogui"])
+        monkeypatch.setattr(sys, "argv", ["PasteAsSymlinkWin", "/uninstall", "/nogui"])
         assert mainmod._main_impl() == 0
         assert launched == [["/uninstall", "/nogui"]]
 
     def test_install_flag_delegates_to_setup_wizard(self, monkeypatch, tmp_path):
         _conf, launched = self._prep(monkeypatch, tmp_path)
-        monkeypatch.setattr(sys, "argv", ["mklinktool", "/install"])
+        monkeypatch.setattr(sys, "argv", ["PasteAsSymlinkWin", "/install"])
         assert mainmod._main_impl() == 0
         assert launched == [[]]
 
@@ -139,7 +139,7 @@ class TestExplicitOperationFlags:
         dest.mkdir()
         captured = {}
         monkeypatch.setattr(
-            sys, "argv", ["mklinktool", "/noclip", cli_flag, str(source), str(dest)]
+            sys, "argv", ["PasteAsSymlinkWin", "/noclip", cli_flag, str(source), str(dest)]
         )
         monkeypatch.setattr(mainmod, "is_admin", lambda: True)
         monkeypatch.setattr(mainmod, "remove_probe_files", lambda path: None)
@@ -199,7 +199,7 @@ class TestProbeCleanup:
         errors = []
         monkeypatch.setattr(mainmod, "_show_error", lambda t, m: errors.append(t))
         self._isolate(monkeypatch, tmp_path, [str(src), str(dest), f"/probe:{probe}"])
-        monkeypatch.setattr(sys, "argv", ["mklinktool"])
+        monkeypatch.setattr(sys, "argv", ["PasteAsSymlinkWin"])
         mainmod._main_impl()
 
         assert errors == ["Access denied"]
@@ -220,7 +220,7 @@ class TestProbeCleanup:
 
         monkeypatch.setattr(mainmod, "_show_error", lambda t, m: None)
         self._isolate(monkeypatch, tmp_path, [str(src), str(dest), f"/probe:{probe}"])
-        monkeypatch.setattr(sys, "argv", ["mklinktool"])
+        monkeypatch.setattr(sys, "argv", ["PasteAsSymlinkWin"])
         mainmod.process_links = lambda *a, **k: (0, 0)
         mainmod._main_impl()
 

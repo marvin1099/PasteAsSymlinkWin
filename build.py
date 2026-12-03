@@ -3,17 +3,18 @@ r"""Build the three release artifacts.
 Run with:  uv run build.py [--run]   (or double-click build.bat / build-run.bat)
 
 Stages:
-1. dist\mklinktool\      onedir console tool (mklinktool.exe + _internal)
-                         plus the dist\mklinktool.bat CLI shim. Onedir
+1. dist\PasteAsSymlinkWin\      onedir console tool (PasteAsSymlinkWin.exe + _internal)
+                         plus the dist\PasteAsSymlinkWin.bat CLI shim. Onedir
                          launches in a few hundred ms; a onefile build
                          re-extracts on every start (1-10s) - too slow
                          for the tool.
-2. dist\mklinktool-setup.exe
+2. dist\PasteAsSymlinkWin-setup.exe
                          onefile console installer that carries the whole
                          tool bundle as an embedded payload and copies it
                          into place (install / repair / uninstall). Its
                          slower start only matters on install runs.
-3. dist\mklinktool.zip   portable bundle (mklinktool\ + mklinktool.bat)
+3. dist\PasteAsSymlinkWin.zip   portable bundle
+                         (PasteAsSymlinkWin\ + PasteAsSymlinkWin.bat)
                          for users who run without installing.
 
 Flash policy: when a terminal exists the tool attaches to it; when none
@@ -31,14 +32,14 @@ import zipfile
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 DIST_DIR = os.path.join(ROOT, "dist")
-EXE_PATH = os.path.join(DIST_DIR, "mklinktool", "mklinktool.exe")
-SHIM_PATH = os.path.join(DIST_DIR, "mklinktool.bat")
-SETUP_EXE_PATH = os.path.join(DIST_DIR, "mklinktool-setup.exe")
-ZIP_PATH = os.path.join(DIST_DIR, "mklinktool.zip")
+EXE_PATH = os.path.join(DIST_DIR, "PasteAsSymlinkWin", "PasteAsSymlinkWin.exe")
+SHIM_PATH = os.path.join(DIST_DIR, "PasteAsSymlinkWin.bat")
+SETUP_EXE_PATH = os.path.join(DIST_DIR, "PasteAsSymlinkWin-setup.exe")
+ZIP_PATH = os.path.join(DIST_DIR, "PasteAsSymlinkWin.zip")
 
 SHIM_CONTENT = (
     "@echo off\r\n"
-    '"%~dp0mklinktool\\mklinktool.exe" %*\r\n'
+    '"%~dp0PasteAsSymlinkWin\\PasteAsSymlinkWin.exe" %*\r\n'
     "exit /b %errorlevel%\r\n"
 )
 
@@ -82,10 +83,10 @@ def _run_pyinstaller(run, args: list[str]) -> int:
 
 
 def _write_zip() -> str:
-    """Zip the portable bundle (mklinktool folder + mklinktool.bat) for releases."""
+    """Zip the portable bundle and batch shim for releases."""
     with zipfile.ZipFile(ZIP_PATH, "w", zipfile.ZIP_DEFLATED) as zf:
-        zf.write(SHIM_PATH, "mklinktool.bat")
-        bundle = os.path.join(DIST_DIR, "mklinktool")
+        zf.write(SHIM_PATH, "PasteAsSymlinkWin.bat")
+        bundle = os.path.join(DIST_DIR, "PasteAsSymlinkWin")
         for root, _dirs, files in os.walk(bundle):
             for name in files:
                 full = os.path.join(root, name)
@@ -98,7 +99,7 @@ def main() -> int:
     parser.add_argument(
         "--run",
         action="store_true",
-        help="run mklinktool-setup.exe after the build finishes",
+        help="run PasteAsSymlinkWin-setup.exe after the build finishes",
     )
     parsed = parser.parse_args()
 
@@ -118,11 +119,16 @@ def main() -> int:
         [
             "--onedir",
             "--console",
-            "--name", "mklinktool",
-            "--icon", "src/mklinktool.ico",
-            "--add-data", "src/mklinktool.ico;.",
-            "--hidden-import", "src.uninstall_registry",
-            "--distpath", "dist",
+            "--name",
+            "PasteAsSymlinkWin",
+            "--icon",
+            "src/PasteAsSymlinkWin.ico",
+            "--add-data",
+            "src/PasteAsSymlinkWin.ico;.",
+            "--hidden-import",
+            "src.uninstall_registry",
+            "--distpath",
+            "dist",
             "src/main.py",
         ],
     )
@@ -137,12 +143,18 @@ def main() -> int:
         [
             "--onefile",
             "--console",
-            "--name", "mklinktool-setup",
-            "--icon", "src/mklinktool.ico",
-            "--add-data", "src/mklinktool.ico;.",
-            "--add-data", "dist/mklinktool;payload",
-            "--hidden-import", "src.uninstall_registry",
-            "--distpath", "dist",
+            "--name",
+            "PasteAsSymlinkWin-setup",
+            "--icon",
+            "src/PasteAsSymlinkWin.ico",
+            "--add-data",
+            "src/PasteAsSymlinkWin.ico;.",
+            "--add-data",
+            "dist/PasteAsSymlinkWin;payload",
+            "--hidden-import",
+            "src.uninstall_registry",
+            "--distpath",
+            "dist",
             "src/setup_main.py",
         ],
     )

@@ -3,7 +3,11 @@
 import os
 import winreg
 
-_UNINSTALL_KEY = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\mklinktool"
+from src.config import APP_BASENAME, LEGACY_BASENAME
+
+_UNINSTALL_ROOT = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"
+_UNINSTALL_KEY = rf"{_UNINSTALL_ROOT}\{APP_BASENAME}"
+_LEGACY_UNINSTALL_KEY = rf"{_UNINSTALL_ROOT}\{LEGACY_BASENAME}"
 
 
 def add_uninstall_entry(
@@ -16,7 +20,7 @@ def add_uninstall_entry(
     """
     hive = winreg.HKEY_LOCAL_MACHINE if all_users else winreg.HKEY_CURRENT_USER
     subkey = _UNINSTALL_KEY
-    icon_path = os.path.join(install_dir, "mklinktool.ico")
+    icon_path = os.path.join(install_dir, f"{APP_BASENAME}.ico")
     icon = icon_path if os.path.isfile(icon_path) else exe_path
     prefix = command or f'"{exe_path}"'
     try:
@@ -40,14 +44,16 @@ def add_uninstall_entry(
 
 
 def remove_uninstall_entry(all_users: bool = False) -> bool:
-    """Remove the uninstall entry from the registry."""
+    """Remove current and legacy uninstall entries from the registry."""
     hive = winreg.HKEY_LOCAL_MACHINE if all_users else winreg.HKEY_CURRENT_USER
-    subkey = _UNINSTALL_KEY
-    try:
-        winreg.DeleteKeyEx(hive, subkey)
-        return True
-    except OSError:
-        return False
+    removed = False
+    for subkey in (_UNINSTALL_KEY, _LEGACY_UNINSTALL_KEY):
+        try:
+            winreg.DeleteKeyEx(hive, subkey)
+            removed = True
+        except OSError:
+            pass
+    return removed
 
 
 def get_installed_location() -> str | None:
@@ -55,13 +61,14 @@ def get_installed_location() -> str | None:
 
     Checks both HKLM and HKCU. Returns the path if found, None otherwise.
     """
-    for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
-        try:
-            key = winreg.OpenKey(hive, _UNINSTALL_KEY, 0, winreg.KEY_READ)
-            value, _ = winreg.QueryValueEx(key, "InstallLocation")
-            winreg.CloseKey(key)
-            if value:
-                return str(value)
-        except OSError:
-            pass
+    for subkey in (_UNINSTALL_KEY, _LEGACY_UNINSTALL_KEY):
+        for hive in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+            try:
+                key = winreg.OpenKey(hive, subkey, 0, winreg.KEY_READ)
+                value, _ = winreg.QueryValueEx(key, "InstallLocation")
+                winreg.CloseKey(key)
+                if value:
+                    return str(value)
+            except OSError:
+                pass
     return None

@@ -17,7 +17,7 @@ item. Hard links require the source and destination to be on the same volume.
 
 ## Install
 
-Download and run **`mklinktool-setup.exe`** from the
+Download and run **`PasteAsSymlinkWin-setup.exe`** from the
 [Releases page](https://codeberg.org/marvin1099/PasteAsSymlinkWin/releases).
 The wizard can install for the current user or all users and configure the
 context menu, PATH, and Task Scheduler elevation.
@@ -47,7 +47,7 @@ It also accepts newline-separated paths copied as text.
 With **Add to PATH** enabled, run:
 
 ```bat
-mklinktool [/flags] <source>... <destination>
+PasteAsSymlinkWin [/flags] <source>... <destination>
 ```
 
 The last path is the destination folder; earlier paths are sources. Quote paths
@@ -78,16 +78,16 @@ Clipboard rules:
 Examples:
 
 ```bat
-mklinktool /w /h "C:\source\*.txt" "C:\destination"
-mklinktool /d "C:\source\folder" "C:\destination"
-mklinktool /f /j "C:\destination"
+PasteAsSymlinkWin /w /h "C:\source\*.txt" "C:\destination"
+PasteAsSymlinkWin /d "C:\source\folder" "C:\destination"
+PasteAsSymlinkWin /f /j "C:\destination"
 ```
 
 The third example uses clipboard paths to create file symlinks and directory
 junctions in the destination.
 
 The installed tool also accepts `/resetconfig`, `/reconfigure`, `/install`,
-and `/uninstall`. These delegate setup actions to `mklinktool-setup.exe`.
+and `/uninstall`. These delegate setup actions to `PasteAsSymlinkWin-setup.exe`.
 
 ## Elevation
 
@@ -104,10 +104,10 @@ normal UAC prompt instead.
 
 ## Portable bundle
 
-`mklinktool.zip` contains the CLI executable bundle and a batch shim. It can
-run without installation, but does not register the context menu, PATH entry,
-configuration, or its own elevation task. Use the installer for Explorer
-integration and configured elevation.
+`PasteAsSymlinkWin.zip` contains the CLI executable bundle and a batch shim. It
+can run without installation, but does not register the context menu, PATH
+entry, configuration, or its own elevation task. Use the installer for
+Explorer integration and configured elevation.
 
 ## Build from source
 
@@ -126,14 +126,14 @@ uv sync
 uv run build.py
 ```
 
-The build produces `dist\mklinktool\`, `dist\mklinktool-setup.exe`, and
-`dist\mklinktool.zip`.
+The build produces `dist\PasteAsSymlinkWin\`,
+`dist\PasteAsSymlinkWin-setup.exe`, and `dist\PasteAsSymlinkWin.zip`.
 
 ## Configuration and removal
 
-The installer stores `mklinktool.conf` alongside the installed executable.
+The installer stores `PasteAsSymlinkWin.conf` alongside the installed executable.
 Use **Settings → Apps → PasteAsSymlinkWin → Uninstall**, or run
-`mklinktool-setup.exe /uninstall`. Uninstall removes the registered context
+`PasteAsSymlinkWin-setup.exe /uninstall`. Uninstall removes the registered context
 menu, scheduled task, PATH entry, configuration, and installed files.
 
 ## License

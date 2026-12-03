@@ -18,7 +18,7 @@ from src.cli import (
     validate_args,
 )
 from src.clipboard import get_clipboard_paths
-from src.config import SETUP_EXE_NAME, Config
+from src.config import APP_BASENAME, LEGACY_BASENAME, SETUP_EXE_NAME, Config
 from src.elevation import (
     elevate,
     elevate_force_uac,
@@ -33,40 +33,45 @@ from src.symlink_ops import (
     verify_write_probe,
 )
 
-BASENAME = "mklinktool"
+BASENAME = APP_BASENAME
 
 
 def get_install_dir() -> str:
     """Find the install directory by searching for the config file."""
     script_dir = os.path.dirname(sys.executable)
     # 1. Config next to exe/script (normal install or running from install dir)
-    if os.path.isfile(os.path.join(script_dir, f"{BASENAME}.conf")):
+    if any(
+        os.path.isfile(os.path.join(script_dir, f"{name}.conf"))
+        for name in (BASENAME, LEGACY_BASENAME)
+    ):
         return script_dir
     # 2. Check known install locations (when launched from PATH / context menu)
     candidates = [
-        os.path.join(
-            os.environ.get("LOCALAPPDATA", ""), BASENAME
-        ),
-        os.path.join(
-            os.environ.get("PROGRAMFILES", ""), BASENAME
-        ),
+        os.path.join(os.environ.get("LOCALAPPDATA", ""), name)
+        for name in (BASENAME, LEGACY_BASENAME)
+    ] + [
+        os.path.join(os.environ.get("PROGRAMFILES", ""), name)
+        for name in (BASENAME, LEGACY_BASENAME)
     ]
     for path in candidates:
-        if path and os.path.isfile(os.path.join(path, f"{BASENAME}.conf")):
+        if path and any(
+            os.path.isfile(os.path.join(path, f"{name}.conf"))
+            for name in (BASENAME, LEGACY_BASENAME)
+        ):
             return path
     # 3. Fallback: exe/script directory (portable mode: no config anywhere)
     return script_dir
 
 
 HELP_TEXT = """PasteAsSymlinkWin - Usage:
-  mklinktool [/flags] [paths...]   Create symlinks from clipboard
-  mklinktool /resetconfig            Remove config
-  mklinktool /reconfigure            Remove config and re-run setup
-  mklinktool /adminfree             Skip admin-needing ops instead of elevating
-  mklinktool /help                  Show this help
-  mklinktool /?                     Show this help
+  PasteAsSymlinkWin [/flags] [paths...]   Create symlinks from clipboard
+  PasteAsSymlinkWin /resetconfig            Remove config
+  PasteAsSymlinkWin /reconfigure            Remove config and re-run setup
+  PasteAsSymlinkWin /adminfree             Skip admin-needing ops instead of elevating
+  PasteAsSymlinkWin /help                  Show this help
+  PasteAsSymlinkWin /?                     Show this help
 
-Setup (mklinktool-setup.exe):
+Setup (PasteAsSymlinkWin-setup.exe):
   (no flags)          Interactive install/repair wizard
   /nogui              Silent install (current user)
   /noguiall           Silent install (all users)
@@ -339,7 +344,7 @@ def _check_needs_admin(
 
 
 def _find_setup_exe(install_dir: str) -> str | None:
-    """Locate mklinktool-setup.exe next to the tool or in a known location."""
+    """Locate PasteAsSymlinkWin-setup.exe next to the tool or in a known location."""
     candidates = [
         os.path.join(install_dir, SETUP_EXE_NAME),
         os.path.join(os.path.dirname(get_exe_path()), SETUP_EXE_NAME),
@@ -356,11 +361,11 @@ def _launch_setup(args: list[str]) -> bool:
     """Start the setup executable with ``args``; False when it is missing.
 
     The tool never installs/uninstalls itself - every install action is
-    delegated to mklinktool-setup.exe (or reported as unavailable).
+    delegated to PasteAsSymlinkWin-setup.exe (or reported as unavailable).
     """
     setup = _find_setup_exe(get_install_dir())
     if not setup:
-        print("mklinktool-setup.exe not found - download it from the Releases page.")
+        print("PasteAsSymlinkWin-setup.exe not found - download it from the Releases page.")
         return False
     subprocess.Popen([setup, *args])
     print(f"Launched: {setup}" + (f" {' '.join(args)}" if args else ""))

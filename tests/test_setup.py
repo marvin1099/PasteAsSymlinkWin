@@ -1,4 +1,4 @@
-"""Tests for the mklinktool-setup entry point and installer core."""
+"""Tests for the PasteAsSymlinkWin-setup entry point and installer core."""
 
 import os
 import sys
@@ -47,7 +47,7 @@ class TestPayloadDir:
     def test_frozen_with_payload(self, tmp_path, monkeypatch):
         payload = tmp_path / "payload"
         payload.mkdir()
-        (payload / "mklinktool.exe").write_text("x", encoding="utf-8")
+        (payload / "PasteAsSymlinkWin.exe").write_text("x", encoding="utf-8")
         monkeypatch.setattr(sys, "frozen", True, raising=False)
         monkeypatch.setattr(sys, "_MEIPASS", str(tmp_path), raising=False)
         assert installer._payload_dir() == str(payload)
@@ -74,7 +74,7 @@ class TestSilentInstallConfigPreservation:
         }
         values.update(overrides)
         lines = ["[settings]"] + [f"{k} = {v}" for k, v in values.items()]
-        (install_dir / "mklinktool.conf").write_text(
+        (install_dir / "PasteAsSymlinkWin.conf").write_text(
             "\n".join(lines) + "\n", encoding="utf-8"
         )
         monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
@@ -83,8 +83,9 @@ class TestSilentInstallConfigPreservation:
     def test_existing_settings_survive_silent_upgrade(
         self, monkeypatch, tmp_path, capsys
     ):
-        install_dir = tmp_path / "mklinktool"
+        install_dir = tmp_path / "PasteAsSymlinkWin"
         self._write_config(install_dir, monkeypatch, tmp_path)
+        monkeypatch.setattr(installer, "get_installed_location", lambda: None)
         captured = {}
         monkeypatch.setattr(
             installer,
@@ -92,7 +93,7 @@ class TestSilentInstallConfigPreservation:
             lambda basename, cfg: captured.update(cfg),
         )
         with pytest.raises(SystemExit):
-            installer.run_installer_silent("mklinktool", all_users=False)
+            installer.run_installer_silent("PasteAsSymlinkWin", all_users=False)
 
         assert captured["install_dir"] == str(install_dir)
         assert captured["use_task"] is False
@@ -106,9 +107,49 @@ class TestSilentInstallConfigPreservation:
         assert captured["all_users"] is False
         assert "Installation complete!" in capsys.readouterr().out
 
+    def test_legacy_install_settings_survive_branding_migration(
+        self, monkeypatch, tmp_path, capsys
+    ):
+        install_dir = tmp_path / "mklinktool"
+        install_dir.mkdir()
+        (install_dir / "mklinktool.conf").write_text(
+            "[settings]\n"
+            "task = False\n"
+            "wildcardloops = True\n"
+            "scriptdefaultfileoptions = /h\n"
+            "scriptdefaultfolderoptions = /d\n"
+            "adminfileoptions = /f\n"
+            "adminfolderoptions = /j\n"
+            "adminfree = True\n"
+            "allusers = False\n",
+            encoding="utf-8",
+        )
+        monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+        monkeypatch.setenv("PROGRAMFILES", str(tmp_path / "pf"))
+        monkeypatch.setattr(installer, "get_installed_location", lambda: None)
+        captured = {}
+        monkeypatch.setattr(
+            installer,
+            "_do_install",
+            lambda basename, cfg: captured.update(basename=basename, **cfg),
+        )
+
+        with pytest.raises(SystemExit):
+            installer.run_installer_silent("PasteAsSymlinkWin", all_users=False)
+
+        assert captured["basename"] == "PasteAsSymlinkWin"
+        assert captured["install_dir"] == str(install_dir)
+        assert captured["file_opts"] == "/h"
+        assert captured["folder_opts"] == "/d"
+        assert captured["wildcard_loops"] is True
+        assert captured["admin_free"] is True
+        assert captured["all_users"] is False
+        assert "Installation complete!" in capsys.readouterr().out
+
     def test_fresh_install_uses_defaults(self, monkeypatch, tmp_path):
         monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
         monkeypatch.setenv("PROGRAMFILES", str(tmp_path / "pf"))
+        monkeypatch.setattr(installer, "get_installed_location", lambda: None)
         captured = {}
         monkeypatch.setattr(
             installer,
@@ -116,9 +157,9 @@ class TestSilentInstallConfigPreservation:
             lambda basename, cfg: captured.update(cfg),
         )
         with pytest.raises(SystemExit):
-            installer.run_installer_silent("mklinktool", all_users=True)
+            installer.run_installer_silent("PasteAsSymlinkWin", all_users=True)
 
-        assert captured["install_dir"] == str(tmp_path / "pf" / "mklinktool")
+        assert captured["install_dir"] == str(tmp_path / "pf" / "PasteAsSymlinkWin")
         assert captured["use_task"] is True
         assert captured["file_opts"] == "/f"
         assert captured["all_users"] is True
@@ -139,15 +180,16 @@ class TestInstallRegistrationCleanup:
         monkeypatch.setattr(installer, "write_hidden_launcher", lambda path, cwd: path)
         monkeypatch.setattr(installer, "add_to_path", lambda *args, **kwargs: None)
         monkeypatch.setattr(installer, "add_uninstall_entry", lambda *args, **kwargs: None)
+        monkeypatch.setattr(installer, "remove_uninstall_entry", lambda **kwargs: None)
 
         calls = []
         monkeypatch.setattr(installer, "remove_context_menu", lambda: calls.append("menu"))
         monkeypatch.setattr(
-            installer.task_scheduler, "delete_task", lambda name: calls.append("task")
+            installer.task_scheduler, "delete_task", lambda name: calls.append(("delete", name))
         )
 
         installer._do_install(
-            "mklinktool",
+            "PasteAsSymlinkWin",
             {
                 "install_dir": str(tmp_path / "install"),
                 "all_users": False,
@@ -163,16 +205,20 @@ class TestInstallRegistrationCleanup:
             },
         )
 
-        assert calls == ["menu", "task"]
+        assert calls == [
+            "menu",
+            ("delete", "mklinktool"),
+            ("delete", "PasteAsSymlinkWin"),
+        ]
 
 
 class TestRepair:
     def test_repair_reuses_installed_location_and_settings(
         self, monkeypatch, tmp_path, capsys
     ):
-        install_dir = tmp_path / "mklinktool"
+        install_dir = tmp_path / "PasteAsSymlinkWin"
         install_dir.mkdir()
-        (install_dir / "mklinktool.conf").write_text(
+        (install_dir / "PasteAsSymlinkWin.conf").write_text(
             "[settings]\n"
             "task = False\n"
             "wildcardloops = False\n"
@@ -195,21 +241,21 @@ class TestRepair:
             "_do_install",
             lambda basename, cfg: captured.update(cfg),
         )
-        installer.run_repair("mklinktool")
+        installer.run_repair("PasteAsSymlinkWin")
         assert captured["install_dir"] == str(install_dir)
         assert captured["file_opts"] == "/h"
         assert "Repair complete!" in capsys.readouterr().out
 
     def test_repair_without_installation_reports(self, monkeypatch, capsys):
         monkeypatch.setattr(installer, "_existing_install", lambda basename: None)
-        installer.run_repair("mklinktool")
+        installer.run_repair("PasteAsSymlinkWin")
         out = capsys.readouterr().out
         assert "No installation found to repair" in out
 
     def test_repair_rebuilds_config_when_conf_is_lost(
         self, monkeypatch, tmp_path, capsys
     ):
-        install_dir = tmp_path / "mklinktool"
+        install_dir = tmp_path / "PasteAsSymlinkWin"
         install_dir.mkdir()
         monkeypatch.setattr(
             installer, "_existing_install", lambda basename: str(install_dir)
@@ -222,7 +268,7 @@ class TestRepair:
             "_do_install",
             lambda basename, cfg: captured.update(cfg),
         )
-        installer.run_repair("mklinktool")
+        installer.run_repair("PasteAsSymlinkWin")
         assert captured["install_dir"] == str(install_dir)
         assert captured["all_users"] is False
         assert captured["file_opts"] == "/f"
@@ -242,7 +288,7 @@ class TestSelfDelete:
         )
         monkeypatch.setenv("SystemRoot", r"C:\Windows")
         installer._schedule_self_delete(
-            str(tmp_path), [str(tmp_path / "mklinktool-setup.exe")]
+            str(tmp_path), [str(tmp_path / "PasteAsSymlinkWin-setup.exe")]
         )
         assert captured["cwd"] == r"C:\Windows"
         assert str(tmp_path) in captured["cmd"]
@@ -252,26 +298,34 @@ class TestInstalledFromSelf:
     def test_source_run_returns_none(self, monkeypatch, tmp_path):
         monkeypatch.delattr(sys, "frozen", raising=False)
         monkeypatch.setattr(sys, "executable", str(tmp_path / "python.exe"))
-        assert installer._installed_from_self("mklinktool") is None
+        assert installer._installed_from_self("PasteAsSymlinkWin") is None
 
     def test_frozen_setup_with_conf_marks_installation(self, tmp_path, monkeypatch):
         monkeypatch.setattr(sys, "frozen", True, raising=False)
-        monkeypatch.setattr(sys, "executable", str(tmp_path / "mklinktool-setup.exe"))
+        monkeypatch.setattr(sys, "executable", str(tmp_path / "PasteAsSymlinkWin-setup.exe"))
+        (tmp_path / "PasteAsSymlinkWin.conf").write_text("[settings]\n", encoding="utf-8")
+        assert installer._installed_from_self("PasteAsSymlinkWin") == str(tmp_path)
+
+    def test_frozen_setup_with_legacy_conf_marks_installation(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(sys, "frozen", True, raising=False)
+        monkeypatch.setattr(
+            sys, "executable", str(tmp_path / "PasteAsSymlinkWin-setup.exe")
+        )
         (tmp_path / "mklinktool.conf").write_text("[settings]\n", encoding="utf-8")
-        assert installer._installed_from_self("mklinktool") == str(tmp_path)
+        assert installer._installed_from_self("PasteAsSymlinkWin") == str(tmp_path)
 
     def test_frozen_setup_beside_tool_exe_marks_installation(
         self, tmp_path, monkeypatch
     ):
         monkeypatch.setattr(sys, "frozen", True, raising=False)
-        monkeypatch.setattr(sys, "executable", str(tmp_path / "mklinktool-setup.exe"))
-        (tmp_path / "mklinktool.exe").write_text("MZ", encoding="utf-8")
-        assert installer._installed_from_self("mklinktool") == str(tmp_path)
+        monkeypatch.setattr(sys, "executable", str(tmp_path / "PasteAsSymlinkWin-setup.exe"))
+        (tmp_path / "PasteAsSymlinkWin.exe").write_text("MZ", encoding="utf-8")
+        assert installer._installed_from_self("PasteAsSymlinkWin") == str(tmp_path)
 
     def test_frozen_setup_outside_installation(self, tmp_path, monkeypatch):
         monkeypatch.setattr(sys, "frozen", True, raising=False)
-        monkeypatch.setattr(sys, "executable", str(tmp_path / "mklinktool-setup.exe"))
-        assert installer._installed_from_self("mklinktool") is None
+        monkeypatch.setattr(sys, "executable", str(tmp_path / "PasteAsSymlinkWin-setup.exe"))
+        assert installer._installed_from_self("PasteAsSymlinkWin") is None
 
 
 class TestUninstallDispatch:
@@ -281,7 +335,7 @@ class TestUninstallDispatch:
     def _run(monkeypatch, tmp_path, argv, setup_dir):
         from src import setup_main
 
-        monkeypatch.setattr(sys, "argv", ["mklinktool-setup.exe", *argv])
+        monkeypatch.setattr(sys, "argv", ["PasteAsSymlinkWin-setup.exe", *argv])
         monkeypatch.setattr(
             installer,
             "_installed_from_self",
@@ -304,7 +358,7 @@ class TestUninstallDispatch:
     def test_uninstall_prefers_self_directory(self, monkeypatch, tmp_path):
         setup_dir = tmp_path / "inst"
         setup_dir.mkdir()
-        (setup_dir / "mklinktool.conf").write_text(
+        (setup_dir / "PasteAsSymlinkWin.conf").write_text(
             "[settings]\ntask = False\n", encoding="utf-8"
         )
         captured = self._run(monkeypatch, tmp_path, ["/uninstall", "/nogui"], setup_dir)
@@ -356,40 +410,41 @@ class TestUninstallFlow:
     @staticmethod
     def _write_conf(install_dir, all_users):
         install_dir.mkdir(parents=True, exist_ok=True)
-        (install_dir / "mklinktool.conf").write_text(
+        (install_dir / "PasteAsSymlinkWin.conf").write_text(
             f"[settings]\ntask = False\nallusers = {all_users}\n", encoding="utf-8"
         )
 
     def test_all_users_uninstall_relaunches_elevated(self, monkeypatch, tmp_path):
-        install_dir = tmp_path / "pf" / "mklinktool"
+        install_dir = tmp_path / "pf" / "PasteAsSymlinkWin"
         self._write_conf(install_dir, "True")
         monkeypatch.setattr(installer, "is_admin", lambda: False)
         calls = self._recorder(monkeypatch)
-        installer.run_uninstaller("mklinktool", str(install_dir), False, quiet=True)
+        installer.run_uninstaller("PasteAsSymlinkWin", str(install_dir), False, quiet=True)
         # Only the elevation relaunch - no half-removal from the medium shell.
         assert calls == [("elevate", ("/uninstall", "/nogui"))]
 
     def test_user_uninstall_runs_directly(self, monkeypatch, tmp_path, capsys):
-        install_dir = tmp_path / "mklinktool"
+        install_dir = tmp_path / "PasteAsSymlinkWin"
         self._write_conf(install_dir, "False")
         monkeypatch.setattr(installer, "is_admin", lambda: False)
         calls = self._recorder(monkeypatch)
-        installer.run_uninstaller("mklinktool", str(install_dir), False, quiet=True)
+        installer.run_uninstaller("PasteAsSymlinkWin", str(install_dir), False, quiet=True)
         kinds = [c[0] for c in calls]
         assert "elevate" not in kinds
         assert "ctx" in kinds and "selfdel" in kinds
+        assert ("task", "PasteAsSymlinkWin") in calls
         assert ("task", "mklinktool") in calls
         assert calls.count(("entry", True)) == 1 and calls.count(("entry", False)) == 1
         assert "Uninstallation complete!" in capsys.readouterr().out
 
     def test_config_delete_failure_does_not_abort(self, monkeypatch, tmp_path, capsys):
-        install_dir = tmp_path / "mklinktool"
+        install_dir = tmp_path / "PasteAsSymlinkWin"
         self._write_conf(install_dir, "False")
         monkeypatch.setattr(installer, "is_admin", lambda: False)
 
         class GrumpyConfig:
             def __init__(self, install_dir, basename):
-                self.path = os.path.join(install_dir, "mklinktool.conf")
+                self.path = os.path.join(install_dir, "PasteAsSymlinkWin.conf")
                 self.all_users = False
                 self.task = False
 
@@ -401,7 +456,7 @@ class TestUninstallFlow:
 
         monkeypatch.setattr(installer, "Config", GrumpyConfig)
         calls = self._recorder(monkeypatch)
-        installer.run_uninstaller("mklinktool", str(install_dir), True, quiet=True)
+        installer.run_uninstaller("PasteAsSymlinkWin", str(install_dir), True, quiet=True)
         out = capsys.readouterr().out
         assert "Warning: could not remove" in out
         assert "Uninstallation complete!" in out

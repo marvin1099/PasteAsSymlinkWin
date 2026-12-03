@@ -6,7 +6,7 @@ import secrets
 import struct
 from ctypes import wintypes
 
-PROBE_PREFIX = ".mklinktool_probe_"
+PROBE_PREFIX = ".PasteAsSymlinkWin_probe_"
 PROBE_SUFFIX = ".tmp"
 
 # ── Win32 API bindings ──────────────────────────────────────────────────────
