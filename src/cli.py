@@ -11,7 +11,7 @@ from pathlib import PureWindowsPath
 VALID_FLAGS = {
     "/f", "/d", "/h", "/j", "/w", "/m", "/u", "/i",
     "/install", "/uninstall", "/clip", "/noclip",
-    "/g", "/gui", "/co", "/cr", "/cs",
+    "/g", "/gui", "/o", "/r", "/s",
 }
 
 # Shell metacharacters that could enable injection via cmd /c mklink.
@@ -28,9 +28,9 @@ def parse_flags(args: list[str]) -> dict:
     Each flag maps to exactly one operation:
         /f → file symlink    /d → dir symlink
         /h → file hardlink   /j → dir junction
-    /w and /m control wildcard expansion, /u and /r control install mode,
+    /w and /m control wildcard expansion, /u controls install mode,
     /clip and /noclip control clipboard usage, /g and /gui request the
-    interactive conflict dialog on duplicate names, and /co, /cr and /cs
+    interactive conflict dialog on duplicate names, and /o, /r and /s
     preselect the conflict action (overwrite, rename, skip) for
     automation - when one is set nothing asks and no dialog appears.
 
@@ -84,11 +84,11 @@ def parse_flags(args: list[str]) -> dict:
             result["clip"] = False
         elif flag == "/g" or flag == "/gui":
             result["gui"] = True
-        elif flag == "/co":
+        elif flag == "/o":
             result["conflict"] = "overwrite"
-        elif flag == "/cr":
+        elif flag == "/r":
             result["conflict"] = "rename"
-        elif flag == "/cs":
+        elif flag == "/s":
             result["conflict"] = "skip"
 
     return result

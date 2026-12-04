@@ -426,10 +426,10 @@ def test_parse_flags_gui():
 
 
 def test_parse_flags_conflict_actions():
-    """/co, /cr and /cs preselect the conflict action."""
-    assert parse_flags(["/co"])["conflict"] == "overwrite"
-    assert parse_flags(["/cr"])["conflict"] == "rename"
-    assert parse_flags(["/cs"])["conflict"] == "skip"
+    """/o, /r and /s preselect the conflict action."""
+    assert parse_flags(["/o"])["conflict"] == "overwrite"
+    assert parse_flags(["/r"])["conflict"] == "rename"
+    assert parse_flags(["/s"])["conflict"] == "skip"
     assert parse_flags([])["conflict"] is None
 
 

@@ -89,9 +89,9 @@ Flags (for symlink creation):
        (the context menu passes this automatically; a CLI run in an
        interactive terminal asks in the terminal instead; without a
        terminal duplicates are skipped)
-  /co  On duplicate names: overwrite (automation - never asks)
-  /cr  On duplicate names: rename with a (-N) suffix (automation)
-  /cs  On duplicate names: skip (automation)
+  /o   On duplicate names: overwrite (automation - never asks)
+  /r   On duplicate names: rename with a (-N) suffix (automation)
+  /s   On duplicate names: skip (automation)
 
 Path logic:
   Last argument is always the destination folder.
