@@ -147,9 +147,10 @@ class TestExplicitOperationFlags:
         monkeypatch.setattr(
             mainmod,
             "process_links",
-            lambda files, folders, dest_dir, file_flags, folder_flags: (
-                captured.update(file=file_flags, folder=folder_flags) or (1, 0)
-            ),
+            lambda *args, **kwargs: captured.update(
+                file=args[3], folder=args[4], allow_dialog=kwargs.get("allow_dialog"),
+                conflict_action=kwargs.get("conflict_action"),
+            ) or (1, 0),
         )
         return mainmod._main_impl(), captured
 

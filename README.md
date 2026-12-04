@@ -63,11 +63,26 @@ that contain spaces.
 | `/m` | Process only the first wildcard match |
 | `/clip` | Add clipboard paths to the command-line sources |
 | `/noclip` | Do not read the clipboard |
+| `/g` | Show the GUI conflict dialog on duplicate names |
+| `/co` | On duplicate names: overwrite (automation, never asks) |
+| `/cr` | On duplicate names: rename with a (-N) suffix (automation) |
+| `/cs` | On duplicate names: skip (automation) |
 | `/adminfree` | Skip operations configured to require elevation |
 | `/help`, `/?` | Show help |
 
 Installed defaults are file symlinks and directory junctions. An explicit
 operation flag overrides the corresponding default.
+
+Duplicate names at the destination:
+
+- The context menu runs with `/gui`, so duplicates open the GUI conflict
+  dialog (overwrite, rename, or skip).
+- A CLI run in an interactive terminal asks in the terminal instead
+  (overwrite, rename, skip, or skip all).
+- Without a terminal — scripts, redirected output, automation — duplicates
+  are skipped and reported via `Skipped N item(s)`; the run never blocks.
+- `/co`, `/cr` and `/cs` preselect the action for automation: the run
+  never asks and never opens a dialog, whatever the context.
 
 Clipboard rules:
 

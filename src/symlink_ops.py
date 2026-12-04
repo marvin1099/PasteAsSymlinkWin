@@ -1,9 +1,10 @@
-"""Symlink creation with conflict resolution dialog."""
+"""Symlink creation with conflict resolution (GUI dialog or terminal menu)."""
 
 import ctypes
 import os
 import secrets
 import struct
+import sys
 from ctypes import wintypes
 
 PROBE_PREFIX = ".PasteAsSymlinkWin_probe_"
@@ -388,24 +389,100 @@ def _conflict_dialog_answerable() -> bool:
         return True
 
 
-def resolve_conflicts(items: list[tuple[str, str, bool]]) -> dict[str, str]:
-    """Show the conflict dialog and return resolution map.
+def _interactive_terminal() -> bool:
+    """Whether both stdin and stdout are a real interactive terminal.
+
+    Only then can a terminal conflict menu actually be answered. Scripts,
+    redirected output, the hidden task child and Explorer-launched silent
+    runs all fail this check and must never block on a prompt.
+    """
+    try:
+        return (
+            sys.stdin is not None
+            and sys.stdout is not None
+            and sys.stdin.isatty()
+            and sys.stdout.isatty()
+        )
+    except Exception:
+        return False
+
+
+_TERMINAL_ACTIONS = {
+    "o": ConflictDialog.OVERWRITE,
+    "r": ConflictDialog.RENAME,
+    "s": ConflictDialog.SKIP,
+}
+
+
+def _terminal_menu(items: list[tuple[str, str, bool]]) -> dict[str, str]:
+    """Ask the user to resolve conflicts in the terminal.
+
+    Only called with a real interactive console on both ends (see
+    ``_interactive_terminal``). Per item the user picks overwrite, rename
+    or skip; ``a`` applies skip to all remaining items. EOF or Ctrl+C
+    resolves everything remaining as skip so the run can never block.
+    """
+    resolutions: dict[str, str] = {}
+    skip_rest = False
+    for src, dst, is_dir in items:
+        if skip_rest:
+            resolutions[dst] = ConflictDialog.SKIP
+            continue
+        kind = "folder" if is_dir else "file"
+        while True:
+            try:
+                answer = input(
+                    f"[{kind}] {os.path.basename(dst)} already exists at the"
+                    " destination - [o]verwrite, [r]ename, [s]kip,"
+                    " [a] skip all? "
+                ).strip().lower()
+            except (EOFError, KeyboardInterrupt):
+                print()
+                skip_rest = True
+                resolutions[dst] = ConflictDialog.SKIP
+                break
+            if answer == "a":
+                skip_rest = True
+                resolutions[dst] = ConflictDialog.SKIP
+                break
+            action = _TERMINAL_ACTIONS.get(answer)
+            if action is not None:
+                resolutions[dst] = action
+                break
+    return resolutions
+
+
+def resolve_conflicts(
+    items: list[tuple[str, str, bool]], allow_dialog: bool = False
+) -> dict[str, str]:
+    """Resolve conflicting destination names.
 
     Args:
         items: List of (source, dest, is_dir) for items that conflict.
+        allow_dialog: Whether the GUI conflict dialog may be shown.
+            Callers pass it only when the user explicitly asked for the
+            GUI (context menu, CLI /g). Without it an interactive terminal
+            gets the terminal menu; anything non-interactive (scripts,
+            redirected output, hidden task children) resolves as skips so
+            a run can never block on a question.
 
     Returns:
         Dict mapping destination path to action ("overwrite", "rename", "skip").
     """
     if not items:
         return {}
-    if not _conflict_dialog_answerable():
-        # No interactive desktop in this session: the modal dialog would
-        # block forever with nobody able to answer it (SSH, services,
-        # other non-console sessions). Skip the conflicts instead; the
-        # caller reports them through its "Skipped N item(s)" output.
-        return {dst: ConflictDialog.SKIP for _, dst, _ in items}
-    return ConflictDialog(items).results
+    if allow_dialog:
+        if not _conflict_dialog_answerable():
+            # The GUI dialog was requested, but this session has no
+            # interactive desktop (SSH, services, other non-console
+            # sessions) and the modal would block forever with nobody
+            # able to answer it. Skip the conflicts instead; the caller
+            # reports them through its "Skipped N item(s)" output.
+            return {dst: ConflictDialog.SKIP for _, dst, _ in items}
+        return ConflictDialog(items).results
+    if _interactive_terminal():
+        return _terminal_menu(items)
+    return {dst: ConflictDialog.SKIP for _, dst, _ in items}
 
 
 def process_links(
@@ -414,10 +491,16 @@ def process_links(
     dest_dir: str,
     file_flags: str,
     folder_flags: str,
+    allow_dialog: bool = False,
+    conflict_action: str | None = None,
 ) -> tuple[int, int]:
     """Create links for all files and folders.
 
-    If a conflict is encountered, shows the conflict dialog.
+    On conflicting destination names the resolution depends on the caller:
+    ``conflict_action`` preselects it for automation ("overwrite", "rename"
+    or "skip" - the run never asks and never opens a dialog), otherwise
+    ``resolve_conflicts`` decides between the GUI dialog, the interactive
+    terminal menu and silent skips.
 
     Returns:
         Tuple of (success_count, skip_count).
@@ -434,7 +517,10 @@ def process_links(
         if os.path.exists(dest):
             conflicts.append((src, dest, True))
 
-    resolutions = resolve_conflicts(conflicts) if conflicts else {}
+    if conflict_action is not None:
+        resolutions = {dest: conflict_action for _src, dest, _is_dir in conflicts}
+    else:
+        resolutions = resolve_conflicts(conflicts, allow_dialog)
 
     success = 0
     skipped = 0

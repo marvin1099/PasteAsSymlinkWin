@@ -68,7 +68,10 @@ def add_context_menu(exe_path: str, file_opts: str = "", folder_opts: str = "") 
     """
     icon = _get_icon_path(exe_path)
     cmd = _exe_command(exe_path)
-    full_opts = f"{file_opts} {folder_opts}".strip()
+    # /gui: the context menu runs where the user is present, so duplicate
+    # names may be resolved with the GUI dialog.
+    opts = f"{file_opts} {folder_opts} /gui".split()
+    full_opts = " ".join(dict.fromkeys(opts))
     if full_opts:
         full_opts = full_opts + " "
 

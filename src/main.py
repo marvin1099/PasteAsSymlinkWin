@@ -85,6 +85,13 @@ Flags (for symlink creation):
   /j   Directory junction (mklink /j)
   /w   Enable wildcard loop expansion
   /m   Disable wildcard loop expansion (overrides installed config)
+  /g   Show the GUI conflict dialog on duplicate names
+       (the context menu passes this automatically; a CLI run in an
+       interactive terminal asks in the terminal instead; without a
+       terminal duplicates are skipped)
+  /co  On duplicate names: overwrite (automation - never asks)
+  /cr  On duplicate names: rename with a (-N) suffix (automation)
+  /cs  On duplicate names: skip (automation)
 
 Path logic:
   Last argument is always the destination folder.
@@ -316,6 +323,8 @@ def _main_impl() -> int:
         dest_dir,
         file_flags,
         folder_flags,
+        allow_dialog=parsed["gui"],
+        conflict_action=parsed["conflict"],
     )
 
     if success > 0:

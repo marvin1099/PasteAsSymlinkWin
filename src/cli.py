@@ -11,6 +11,7 @@ from pathlib import PureWindowsPath
 VALID_FLAGS = {
     "/f", "/d", "/h", "/j", "/w", "/m", "/u", "/i",
     "/install", "/uninstall", "/clip", "/noclip",
+    "/g", "/gui", "/co", "/cr", "/cs",
 }
 
 # Shell metacharacters that could enable injection via cmd /c mklink.
@@ -28,7 +29,10 @@ def parse_flags(args: list[str]) -> dict:
         /f → file symlink    /d → dir symlink
         /h → file hardlink   /j → dir junction
     /w and /m control wildcard expansion, /u and /r control install mode,
-    /clip and /noclip control clipboard usage.
+    /clip and /noclip control clipboard usage, /g and /gui request the
+    interactive conflict dialog on duplicate names, and /co, /cr and /cs
+    preselect the conflict action (overwrite, rename, skip) for
+    automation - when one is set nothing asks and no dialog appears.
 
     Args:
         args: List of flag strings (e.g. ["/f", "/h", "/d", "/j"]).
@@ -39,6 +43,9 @@ def parse_flags(args: list[str]) -> dict:
             folder_flags: operation flags for folders (e.g. ["/d", "/j"])
             wildcard: bool or None
             install_mode: True (uninstall), False (re-add), None (normal)
+            clip: bool or None
+            gui: True when the conflict dialog was requested
+            conflict: preselected conflict action or None
     """
     result = {
         "file_flags": [],
@@ -46,6 +53,8 @@ def parse_flags(args: list[str]) -> dict:
         "wildcard": None,
         "install_mode": None,
         "clip": None,
+        "gui": False,
+        "conflict": None,
     }
 
     for arg in args:
@@ -73,6 +82,14 @@ def parse_flags(args: list[str]) -> dict:
             result["clip"] = True
         elif flag == "/noclip":
             result["clip"] = False
+        elif flag == "/g" or flag == "/gui":
+            result["gui"] = True
+        elif flag == "/co":
+            result["conflict"] = "overwrite"
+        elif flag == "/cr":
+            result["conflict"] = "rename"
+        elif flag == "/cs":
+            result["conflict"] = "skip"
 
     return result
 

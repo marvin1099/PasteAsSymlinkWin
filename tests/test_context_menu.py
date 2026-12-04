@@ -36,10 +36,14 @@ def test_frozen_runs_directly(monkeypatch):
 def test_add_context_menu_uses_branded_key_and_removes_syslink(monkeypatch):
     created = []
     deleted = []
+    written = []
 
     def create_key(root, path, *_args):
         created.append((root, path))
         return (root, path)
+
+    def set_value(key, value_name, _reserved, _typ, value):
+        written.append(value)
 
     fake_winreg = SimpleNamespace(
         HKEY_CLASSES_ROOT=1,
@@ -47,7 +51,7 @@ def test_add_context_menu_uses_branded_key_and_removes_syslink(monkeypatch):
         KEY_ALL_ACCESS=3,
         REG_SZ=4,
         CreateKeyEx=create_key,
-        SetValueEx=lambda *_args: None,
+        SetValueEx=set_value,
         CloseKey=lambda *_args: None,
         DeleteKeyEx=lambda root, path: deleted.append((root, path)),
     )
@@ -60,6 +64,12 @@ def test_add_context_menu_uses_branded_key_and_removes_syslink(monkeypatch):
     assert rf"Directory\Background\shell\{APP_BASENAME}" in paths
     assert (1, r"Directory\shell\SysLink") in deleted
     assert (1, r"Directory\Background\shell\SysLink") in deleted
+    # The context menu runs where the user is present, so it must ask for
+    # the GUI conflict dialog on duplicate names.
+    commands = [v for v in written if isinstance(v, str) and '"%V"' in v]
+    assert commands
+    for command in commands:
+        assert "/gui" in command
 
 
 def test_remove_context_menu_cleans_current_and_legacy_keys(monkeypatch):

@@ -418,6 +418,21 @@ def test_parse_flags_clip():
     assert r["clip"] is True
 
 
+def test_parse_flags_gui():
+    """/g and /gui request the conflict dialog."""
+    assert parse_flags(["/g"])["gui"] is True
+    assert parse_flags(["/gui"])["gui"] is True
+    assert parse_flags([])["gui"] is False
+
+
+def test_parse_flags_conflict_actions():
+    """/co, /cr and /cs preselect the conflict action."""
+    assert parse_flags(["/co"])["conflict"] == "overwrite"
+    assert parse_flags(["/cr"])["conflict"] == "rename"
+    assert parse_flags(["/cs"])["conflict"] == "skip"
+    assert parse_flags([])["conflict"] is None
+
+
 def test_parse_flags_noclip():
     """/noclip sets clip=False."""
     r = parse_flags(["/noclip"])
