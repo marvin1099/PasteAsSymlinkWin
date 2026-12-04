@@ -11,7 +11,7 @@ from pathlib import PureWindowsPath
 VALID_FLAGS = {
     "/f", "/d", "/h", "/j", "/w", "/m", "/u", "/i",
     "/install", "/uninstall", "/clip", "/noclip",
-    "/g", "/gui", "/o", "/r", "/s",
+    "/g", "/gui", "/o", "/r", "/s", "/c", "/n", "/a", "/x", "/y",
 }
 
 # Shell metacharacters that could enable injection via cmd /c mklink.
@@ -30,9 +30,11 @@ def parse_flags(args: list[str]) -> dict:
         /h → file hardlink   /j → dir junction
     /w and /m control wildcard expansion, /u controls install mode,
     /clip and /noclip control clipboard usage, /g and /gui request the
-    interactive conflict dialog on duplicate names, and /o, /r and /s
+    interactive conflict dialog on duplicate names, /o, /r and /s
     preselect the conflict action (overwrite, rename, skip) for
     automation - when one is set nothing asks and no dialog appears.
+    Single-letter aliases: /c /clip, /n /noclip, /a /adminfree,
+    /x /resetconfig, /y /reconfigure (r was taken by rename).
 
     Args:
         args: List of flag strings (e.g. ["/f", "/h", "/d", "/j"]).
@@ -78,9 +80,9 @@ def parse_flags(args: list[str]) -> dict:
             result["install_mode"] = True
         elif flag == "/i" or flag == "/install":
             result["install_mode"] = False
-        elif flag == "/clip":
+        elif flag == "/clip" or flag == "/c":
             result["clip"] = True
-        elif flag == "/noclip":
+        elif flag == "/noclip" or flag == "/n":
             result["clip"] = False
         elif flag == "/g" or flag == "/gui":
             result["gui"] = True

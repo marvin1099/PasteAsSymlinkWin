@@ -61,13 +61,13 @@ that contain spaces.
 | `/j` | Directory junction |
 | `/w` | Process every wildcard match |
 | `/m` | Process only the first wildcard match |
-| `/clip` | Add clipboard paths to the command-line sources |
-| `/noclip` | Do not read the clipboard |
+| `/clip` | Add clipboard paths to the command-line sources (`/c`) |
+| `/noclip` | Do not read the clipboard (`/n`) |
 | `/g` | Show the GUI conflict dialog on duplicate names |
 | `/o` | On duplicate names: overwrite (automation, never asks) |
 | `/r` | On duplicate names: rename with a (-N) suffix (automation) |
 | `/s` | On duplicate names: skip (automation) |
-| `/adminfree` | Skip operations configured to require elevation |
+| `/adminfree` | Skip operations configured to require elevation (`/a`) |
 | `/help`, `/?` | Show help |
 
 Installed defaults are file symlinks and directory junctions. An explicit
@@ -101,8 +101,9 @@ PasteAsSymlinkWin /f /j "C:\destination"
 The third example uses clipboard paths to create file symlinks and directory
 junctions in the destination.
 
-The installed tool also accepts `/resetconfig`, `/reconfigure`, `/install`,
-and `/uninstall`. These delegate setup actions to `PasteAsSymlinkWin-setup.exe`.
+The installed tool also accepts `/resetconfig` (`/x`), `/reconfigure`
+(`/y`), `/install` (`/i`), and `/uninstall` (`/u`). These delegate setup
+actions to `PasteAsSymlinkWin-setup.exe`.
 
 ## Elevation
 

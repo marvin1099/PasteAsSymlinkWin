@@ -281,7 +281,7 @@ def test_validate_args_drops_injection():
 
 
 def test_validate_args_drops_invalid_flags():
-    flags, paths = validate_args(["/f", "/z", "/x"])
+    flags, paths = validate_args(["/f", "/z", "/q"])
     assert flags == ["/f"]
     assert paths == []
 
@@ -431,6 +431,12 @@ def test_parse_flags_conflict_actions():
     assert parse_flags(["/r"])["conflict"] == "rename"
     assert parse_flags(["/s"])["conflict"] == "skip"
     assert parse_flags([])["conflict"] is None
+
+
+def test_parse_flags_single_letter_aliases():
+    """/c and /n are single-letter aliases for /clip and /noclip."""
+    assert parse_flags(["/c"])["clip"] is True
+    assert parse_flags(["/n"])["clip"] is False
 
 
 def test_parse_flags_noclip():

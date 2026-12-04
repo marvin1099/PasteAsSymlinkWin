@@ -108,6 +108,23 @@ class TestConfigFlags:
         assert not conf.exists()
         assert launched == [[]]
 
+    def test_single_letter_aliases_resetconfig_and_reconfigure(
+        self, monkeypatch, tmp_path, capsys
+    ):
+        """/x and /y behave exactly like /resetconfig and /reconfigure."""
+        conf, launched = self._prep(monkeypatch, tmp_path)
+        monkeypatch.setattr(sys, "argv", ["PasteAsSymlinkWin", "/x"])
+        assert mainmod._main_impl() == 0
+        assert not conf.exists()
+        assert launched == []
+        assert "Config removed" in capsys.readouterr().out
+
+        conf2, launched2 = self._prep(monkeypatch, tmp_path)
+        monkeypatch.setattr(sys, "argv", ["PasteAsSymlinkWin", "/y"])
+        assert mainmod._main_impl() == 0
+        assert not conf2.exists()
+        assert launched2 == [[]]
+
     def test_uninstall_flag_delegates_to_setup(self, monkeypatch, tmp_path):
         _conf, launched = self._prep(monkeypatch, tmp_path)
         monkeypatch.setattr(sys, "argv", ["PasteAsSymlinkWin", "/uninstall", "/nogui"])

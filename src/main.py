@@ -70,6 +70,8 @@ HELP_TEXT = """PasteAsSymlinkWin - Usage:
   PasteAsSymlinkWin /adminfree             Skip admin-needing ops instead of elevating
   PasteAsSymlinkWin /help                  Show this help
   PasteAsSymlinkWin /?                     Show this help
+  Single-letter aliases: /x /resetconfig, /y /reconfigure, /a /adminfree,
+  /c /clip, /n /noclip
 
 Setup (PasteAsSymlinkWin-setup.exe):
   (no flags)          Interactive install/repair wizard
@@ -92,6 +94,9 @@ Flags (for symlink creation):
   /o   On duplicate names: overwrite (automation - never asks)
   /r   On duplicate names: rename with a (-N) suffix (automation)
   /s   On duplicate names: skip (automation)
+  /c   Alias for /clip
+  /n   Alias for /noclip
+  /a   Alias for /adminfree
 
 Path logic:
   Last argument is always the destination folder.
@@ -115,10 +120,13 @@ def _main_impl() -> int:
     install_dir = get_install_dir()
     config = Config(install_dir, BASENAME)
 
-    if "/resetconfig" in sys.argv or "/reconfigure" in sys.argv:
+    if (
+        "/resetconfig" in sys.argv or "/x" in sys.argv
+        or "/reconfigure" in sys.argv or "/y" in sys.argv
+    ):
         config.delete()
         print(f"Config removed: {config.path}")
-        if "/resetconfig" in sys.argv:
+        if "/resetconfig" in sys.argv or "/x" in sys.argv:
             return 0
         return 0 if _launch_setup([]) else 1
 
@@ -134,10 +142,13 @@ def _main_impl() -> int:
         "/nogui",
         "/noguiall",
         "/adminfree",
+        "/a",
         "/help",
         "/?",
         "/resetconfig",
+        "/x",
         "/reconfigure",
+        "/y",
         "/writeback",
     }
     cli_raw = [a for a in sys.argv[1:] if a not in _skip_flags]
@@ -248,7 +259,9 @@ def _main_impl() -> int:
         admin_folder_flags,
     )
 
-    admin_free = "/adminfree" in sys.argv or config.admin_free
+    admin_free = (
+        "/adminfree" in sys.argv or "/a" in sys.argv or config.admin_free
+    )
 
     # Elevation safety:
     # The silent task-scheduler elevator can be triggered by any user, so it is
