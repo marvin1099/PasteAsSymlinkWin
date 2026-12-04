@@ -2,11 +2,13 @@
 
 import os
 
+import src.symlink_ops as symlink_ops
 from src.symlink_ops import (
     PROBE_PREFIX,
     PROBE_SUFFIX,
     create_write_probe,
     remove_probe_files,
+    resolve_conflicts,
     verify_write_probe,
 )
 
@@ -88,3 +90,31 @@ def test_remove_probe_files_keeps_other_files(tmp_path):
     (tmp_path / "normal.txt").write_text("x")
     assert remove_probe_files(str(tmp_path)) == 1
     assert os.listdir(tmp_path) == ["normal.txt"]
+
+
+def test_resolve_conflicts_skips_without_interactive_desktop(monkeypatch):
+    """Without an interactive desktop the modal dialog would hang forever,
+    so conflicts must be resolved as skips instead of asking."""
+    monkeypatch.setattr(symlink_ops, "_conflict_dialog_answerable", lambda: False)
+    items = [
+        ("C:/src/a.txt", "C:/dest/a.txt", False),
+        ("C:/src/b", "C:/dest/b", True),
+    ]
+    assert resolve_conflicts(items) == {
+        "C:/dest/a.txt": "skip",
+        "C:/dest/b": "skip",
+    }
+
+
+def test_resolve_conflicts_dialog_answerable_path(monkeypatch):
+    """When a dialog could be answered, resolutions come from the dialog
+    (stubbed here) rather than from the skip fallback."""
+    monkeypatch.setattr(symlink_ops, "_conflict_dialog_answerable", lambda: True)
+
+    class _FakeDialog:
+        def __init__(self, items):
+            self.results = {"C:/dest/a.txt": "rename"}
+
+    monkeypatch.setattr(symlink_ops, "ConflictDialog", _FakeDialog)
+    items = [("C:/src/a.txt", "C:/dest/a.txt", False)]
+    assert resolve_conflicts(items) == {"C:/dest/a.txt": "rename"}

@@ -44,6 +44,11 @@ _kernel32.CloseHandle.restype = wintypes.BOOL
 SYMBOLIC_LINK_FLAG_DIRECTORY = 0x1
 SYMBOLIC_LINK_FLAG_ALLOW_UNPRIVILEGED_CREATE = 0x2
 
+_kernel32.GetCurrentProcessId.restype = wintypes.DWORD
+_kernel32.ProcessIdToSessionId.argtypes = [wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
+_kernel32.ProcessIdToSessionId.restype = wintypes.BOOL
+_kernel32.WTSGetActiveConsoleSessionId.restype = wintypes.DWORD
+
 GENERIC_WRITE = 0x40000000
 OPEN_EXISTING = 3
 FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000
@@ -265,6 +270,9 @@ class ConflictDialog:
         self.root.title("Symlink Conflict")
         self.root.geometry("600x450")
         self.root.resizable(True, True)
+        # Match the error-dialog behavior: the dialog must be noticeable
+        # even when its process was launched with a hidden console.
+        self.root.attributes("-topmost", True)
         self._build_ui()
         self.root.mainloop()
 
@@ -359,6 +367,27 @@ class ConflictDialog:
             self.root.destroy()
 
 
+def _conflict_dialog_answerable() -> bool:
+    """Whether a modal dialog could actually be seen and answered here.
+
+    The conflict dialog blocks until someone clicks a resolution. In
+    sessions with no interactive desktop (SSH, services, other non-console
+    sessions) nobody could ever answer it, so callers must not show it -
+    it would hang the run forever. Compares this process's logon session
+    with the active console session; when that cannot be determined, keep
+    the old interactive behavior.
+    """
+    try:
+        session = wintypes.DWORD(0)
+        if not _kernel32.ProcessIdToSessionId(
+            _kernel32.GetCurrentProcessId(), ctypes.byref(session)
+        ):
+            return True
+        return session.value == _kernel32.WTSGetActiveConsoleSessionId()
+    except Exception:
+        return True
+
+
 def resolve_conflicts(items: list[tuple[str, str, bool]]) -> dict[str, str]:
     """Show the conflict dialog and return resolution map.
 
@@ -370,6 +399,12 @@ def resolve_conflicts(items: list[tuple[str, str, bool]]) -> dict[str, str]:
     """
     if not items:
         return {}
+    if not _conflict_dialog_answerable():
+        # No interactive desktop in this session: the modal dialog would
+        # block forever with nobody able to answer it (SSH, services,
+        # other non-console sessions). Skip the conflicts instead; the
+        # caller reports them through its "Skipped N item(s)" output.
+        return {dst: ConflictDialog.SKIP for _, dst, _ in items}
     return ConflictDialog(items).results
 
 
