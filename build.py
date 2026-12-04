@@ -13,9 +13,6 @@ Stages:
                          tool bundle as an embedded payload and copies it
                          into place (install / repair / uninstall). Its
                          slower start only matters on install runs.
-3. dist\PasteAsSymlinkWin.zip   portable bundle
-                         (PasteAsSymlinkWin\ + PasteAsSymlinkWin.bat)
-                         for users who run without installing.
 
 Flash policy: when a terminal exists the tool attaches to it; when none
 exists it must not create a console window (or hides the one Windows
@@ -28,14 +25,12 @@ import os
 import shutil
 import subprocess
 import sys
-import zipfile
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 DIST_DIR = os.path.join(ROOT, "dist")
 EXE_PATH = os.path.join(DIST_DIR, "PasteAsSymlinkWin", "PasteAsSymlinkWin.exe")
 SHIM_PATH = os.path.join(DIST_DIR, "PasteAsSymlinkWin.bat")
 SETUP_EXE_PATH = os.path.join(DIST_DIR, "PasteAsSymlinkWin-setup.exe")
-ZIP_PATH = os.path.join(DIST_DIR, "PasteAsSymlinkWin.zip")
 
 SHIM_CONTENT = (
     "@echo off\r\n"
@@ -80,18 +75,6 @@ def _run_pyinstaller(run, args: list[str]) -> int:
     except SystemExit as exc:
         return exc.code if isinstance(exc.code, int) else 1
     return 0
-
-
-def _write_zip() -> str:
-    """Zip the portable bundle and batch shim for releases."""
-    with zipfile.ZipFile(ZIP_PATH, "w", zipfile.ZIP_DEFLATED) as zf:
-        zf.write(SHIM_PATH, "PasteAsSymlinkWin.bat")
-        bundle = os.path.join(DIST_DIR, "PasteAsSymlinkWin")
-        for root, _dirs, files in os.walk(bundle):
-            for name in files:
-                full = os.path.join(root, name)
-                zf.write(full, os.path.relpath(full, DIST_DIR))
-    return ZIP_PATH
 
 
 def main() -> int:
@@ -162,11 +145,9 @@ def main() -> int:
         return code
     _remove_build_artifacts()
 
-    zip_path = _write_zip()
     print("Build complete:")
     print(f"  {EXE_PATH}")
     print(f"  {SETUP_EXE_PATH}")
-    print(f"  {zip_path}")
 
     if parsed.run:
         print(f"Running {SETUP_EXE_PATH}")

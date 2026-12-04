@@ -108,13 +108,6 @@ that prompt-free elevation is available. To support standard accounts, the
 installer grants local Users read/run rights to this task only; they cannot
 modify the task or its Program Files launcher.
 
-## Portable bundle
-
-`PasteAsSymlinkWin.zip` contains the CLI executable bundle and a batch shim. It
-can run without installation, but does not register the context menu, PATH
-entry, configuration, or its own elevation task. Use the installer for
-Explorer integration and configured elevation.
-
 ## Build from source
 
 Build on Windows 10 or 11 with Python 3.10+ and [uv](https://docs.astral.sh/uv/):
@@ -132,8 +125,8 @@ uv sync
 uv run build.py
 ```
 
-The build produces `dist\PasteAsSymlinkWin\`,
-`dist\PasteAsSymlinkWin-setup.exe`, and `dist\PasteAsSymlinkWin.zip`.
+The build produces `dist\PasteAsSymlinkWin\` and
+`dist\PasteAsSymlinkWin-setup.exe`.
 
 ## Configuration and removal
 
