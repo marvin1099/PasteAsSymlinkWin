@@ -545,7 +545,7 @@ def _do_install(basename: str, cfg: dict) -> bool:
     cmd_prefix = f'wscript.exe "{launcher}" {cmd_prefix}'
 
     if cfg["add_context"]:
-        add_context_menu(script_dest, file_opts, folder_opts)
+        add_context_menu(script_dest, file_opts, folder_opts, launcher_path=launcher)
     else:
         remove_context_menu()
 

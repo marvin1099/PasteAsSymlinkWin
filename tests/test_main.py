@@ -3,6 +3,8 @@
 import os
 import sys
 
+import pytest
+
 from src import main as mainmod
 
 
@@ -193,6 +195,182 @@ class TestExplicitOperationFlags:
         )
         assert code == 0
         assert captured["file"] == ""
+
+
+class TestClipboardElevation:
+    @staticmethod
+    def _run(monkeypatch, tmp_path, cli_args, clipboard_sources):
+        TestPortableMode._isolate(monkeypatch, tmp_path)
+        config = mainmod.Config(str(tmp_path), mainmod.BASENAME)
+        config.admin_file_opts = "/f"
+        config.save()
+        monkeypatch.setattr(sys, "argv", ["PasteAsSymlinkWin", *cli_args])
+        monkeypatch.setattr(mainmod, "get_clipboard_paths", lambda: clipboard_sources)
+        monkeypatch.setattr(mainmod, "is_admin", lambda: False)
+        monkeypatch.setattr(mainmod, "create_write_probe", lambda dest: str(tmp_path / "probe"))
+        monkeypatch.setattr(mainmod.task_scheduler, "delete_args_file", lambda name: None)
+        monkeypatch.setattr(mainmod, "to_unc_path", lambda path: path)
+        captured = []
+
+        def fake_elevate(_basename, args, *, allow_task):
+            captured.extend(args)
+            raise SystemExit(0)
+
+        monkeypatch.setattr(mainmod, "elevate", fake_elevate)
+        with pytest.raises(SystemExit) as exc:
+            mainmod._main_impl()
+        assert exc.value.code == 0
+        return captured
+
+    def test_explorer_handoff_forwards_copied_file(self, monkeypatch, tmp_path):
+        source = tmp_path / "source.txt"
+        source.write_text("copied", encoding="utf-8")
+        dest = tmp_path / "destination"
+        dest.mkdir()
+
+        args = self._run(
+            monkeypatch, tmp_path, ["/f", "/j", "/gui", str(dest)], [str(source)]
+        )
+
+        assert args == [
+            "/f", "/j", "/gui", "/n", str(source), str(dest), f"/probe:{tmp_path / 'probe'}",
+        ]
+
+    def test_force_clip_includes_both_explicit_and_copied_files(self, monkeypatch, tmp_path):
+        explicit = tmp_path / "explicit.txt"
+        copied = tmp_path / "copied.txt"
+        explicit.write_text("explicit", encoding="utf-8")
+        copied.write_text("copied", encoding="utf-8")
+        dest = tmp_path / "destination"
+        dest.mkdir()
+
+        args = self._run(
+            monkeypatch, tmp_path, ["/f", "/c", str(explicit), str(dest)], [str(copied)]
+        )
+
+        assert args == [
+            "/f", "/n", str(explicit), str(copied), str(dest), f"/probe:{tmp_path / 'probe'}",
+        ]
+
+
+class TestConflictHandoff:
+    @staticmethod
+    def _setup(monkeypatch, tmp_path):
+        """Parent with /gui, a conflicting source and the task-elevation path."""
+        TestPortableMode._isolate(monkeypatch, tmp_path)
+        config = mainmod.Config(str(tmp_path), mainmod.BASENAME)
+        config.admin_file_opts = "/f"
+        config.save()
+        source = tmp_path / "dupe.txt"
+        source.write_text("new", encoding="utf-8")
+        dest = tmp_path / "destination"
+        dest.mkdir()
+        (dest / "dupe.txt").write_text("existing", encoding="utf-8")
+        monkeypatch.setattr(
+            sys, "argv", ["PasteAsSymlinkWin", "/f", "/j", "/gui", str(dest)]
+        )
+        monkeypatch.setattr(mainmod, "get_clipboard_paths", lambda: [str(source)])
+        monkeypatch.setattr(mainmod, "is_admin", lambda: False)
+        monkeypatch.setattr(mainmod, "create_write_probe", lambda d: str(tmp_path / "probe"))
+        monkeypatch.setattr(mainmod.task_scheduler, "delete_args_file", lambda n: None)
+        monkeypatch.setattr(mainmod, "to_unc_path", lambda p: p)
+        monkeypatch.setattr(mainmod, "_conflict_dialog_answerable", lambda: True)
+        captured = []
+
+        def fake_elevate(_basename, args, *, allow_task):
+            captured.extend(args)
+            raise SystemExit(0)
+
+        monkeypatch.setattr(mainmod, "elevate", fake_elevate)
+        return dest, captured
+
+    def test_parent_resolves_conflict_dialog_and_forwards_choice(
+        self, monkeypatch, tmp_path
+    ):
+        dest, captured = self._setup(monkeypatch, tmp_path)
+        asked = []
+
+        class FakeDialog:
+            def __init__(self, items):
+                asked.extend(items)
+                self.results = {str(dest / "dupe.txt"): "rename"}
+
+        monkeypatch.setattr(mainmod, "ConflictDialog", FakeDialog)
+        with pytest.raises(SystemExit):
+            mainmod._main_impl()
+
+        assert asked == [(str(tmp_path / "dupe.txt"), str(dest / "dupe.txt"), False)]
+        assert f"/conflict:rename|{dest / 'dupe.txt'}" in captured
+
+    def test_parent_without_gui_never_opens_conflict_dialog(
+        self, monkeypatch, tmp_path
+    ):
+        dest, captured = self._setup(monkeypatch, tmp_path)
+        monkeypatch.setattr(
+            sys, "argv", ["PasteAsSymlinkWin", "/f", "/j", str(dest)]
+        )
+        opened = []
+        monkeypatch.setattr(mainmod, "ConflictDialog", lambda items: opened.append(items))
+        with pytest.raises(SystemExit):
+            mainmod._main_impl()
+
+        assert opened == []
+        assert not any(a.startswith("/conflict:") for a in captured)
+
+    def test_child_applies_forwarded_conflict_resolutions(
+        self, monkeypatch, tmp_path
+    ):
+        source = tmp_path / "dupe.txt"
+        source.write_text("new", encoding="utf-8")
+        dest = tmp_path / "destination"
+        dest.mkdir()
+        (dest / "dupe.txt").write_text("existing", encoding="utf-8")
+        TestPortableMode._isolate(monkeypatch, tmp_path)
+        config = mainmod.Config(str(tmp_path), mainmod.BASENAME)
+        config.admin_file_opts = ""
+        config.save()
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            ["PasteAsSymlinkWin", f"/conflict:rename|{dest / 'dupe.txt'}"],
+        )
+        monkeypatch.setattr(
+            mainmod.task_scheduler,
+            "read_args_file",
+            lambda b: [str(source), str(dest), "/probe:stub"],
+        )
+        monkeypatch.setattr(mainmod, "is_admin", lambda: True)
+        monkeypatch.setattr(mainmod, "verify_write_probe", lambda d, p: True)
+        monkeypatch.setattr(mainmod, "remove_probe_files", lambda p: None)
+        monkeypatch.setattr(mainmod.task_scheduler, "delete_args_file", lambda n: None)
+        monkeypatch.setattr(mainmod, "get_clipboard_paths", lambda: [])
+        captured = {}
+        monkeypatch.setattr(
+            mainmod,
+            "process_links",
+            lambda *a, **k: captured.update(
+                resolutions=k.get("resolutions"), allow_dialog=k.get("allow_dialog")
+            )
+            or (1, 0),
+        )
+        assert mainmod._main_impl() == 0
+        assert captured["resolutions"] == {str(dest / "dupe.txt"): "rename"}
+        assert captured["allow_dialog"] is False
+
+
+class TestTaskChildDialogs:
+    def test_task_child_never_shows_modal_error(self, monkeypatch, capsys):
+        """A task child runs in another account's desktop; dialogs hang there."""
+        import tkinter
+
+        monkeypatch.setattr(mainmod.writeback, "task_child", lambda: True)
+
+        def explode(*args, **kwargs):
+            raise AssertionError("modal dialog opened in a task child")
+
+        monkeypatch.setattr(tkinter.Tk, "withdraw", explode, raising=False)
+        mainmod._show_error("No sources", "Clipboard is empty.")
+        assert "No sources" in capsys.readouterr().out
 
 
 class TestProbeCleanup:

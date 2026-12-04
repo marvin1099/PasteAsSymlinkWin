@@ -19,6 +19,7 @@ _CONNECT_TIMEOUT = 300.0
 _ARGS_TIMEOUT = 30.0
 _silent = False
 _child_args: list[str] | None = None
+_task_child = False
 _invalid_task_invocation = False
 
 
@@ -185,7 +186,7 @@ def activate_child(basename: str) -> ChildWriteback | None:
     the marker file), the real arguments arrive over the socket instead of a
     temp args file.
     """
-    global _child_args, _silent
+    global _child_args, _silent, _task_child
     task_port = _extract_task_port(sys.argv)
     if _invalid_task_invocation:
         return None
@@ -208,6 +209,7 @@ def activate_child(basename: str) -> ChildWriteback | None:
             return None
         args, _silent = received
         _child_args = args
+        _task_child = True
     sys.stdout = _SocketStream(sock, "stdout")
     sys.stderr = _SocketStream(sock, "stderr")
     return ChildWriteback(sock)
@@ -221,6 +223,16 @@ def should_relay() -> bool:
 def is_silent() -> bool:
     """True when output was routed to null sinks (no terminal available)."""
     return _silent
+
+
+def task_child() -> bool:
+    """True when this process was started by the scheduled task.
+
+    Such a child may run in another account's desktop session; anything
+    modal (error dialogs) would wait forever in an invisible desktop and
+    must never be shown.
+    """
+    return _task_child
 
 
 def _process_exe_map() -> dict[int, str]:

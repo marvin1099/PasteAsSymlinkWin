@@ -27,7 +27,10 @@ from src.elevation import (
 )
 from src.pathresolver import resolve_paths, to_unc_path
 from src.symlink_ops import (
+    ConflictDialog,
+    _conflict_dialog_answerable,
     create_write_probe,
+    find_conflicts,
     process_links,
     remove_probe_files,
     verify_write_probe,
@@ -158,6 +161,10 @@ def _main_impl() -> int:
 
     probe_arg = _find_probe_arg(cli_raw) or _find_probe_arg(temp_raw)
 
+    cli_raw, cli_conflicts = _split_conflict_args(cli_raw)
+    temp_raw, temp_conflicts = _split_conflict_args(temp_raw)
+    handoff_resolutions: dict[str, str] = {**cli_conflicts, **temp_conflicts}
+
     cli_flags, cli_paths = validate_args(cli_raw)
     temp_flags, temp_paths = validate_args(temp_raw)
     all_args = cli_flags + cli_paths + temp_flags + temp_paths
@@ -197,6 +204,7 @@ def _main_impl() -> int:
 
     paths_from_args = cli_paths + temp_paths
     clip_mode = parsed["clip"]
+    clipboard_paths: list[str] = []
 
     if len(paths_from_args) >= 2:
         dest_path_arg = paths_from_args[-1]
@@ -311,11 +319,32 @@ def _main_impl() -> int:
         )
         if needs_admin or probe is None:
             task_scheduler.delete_args_file(BASENAME)
-            elevate_args = [
-                to_unc_path(a) if not a.startswith("/") else a
-                for a in sys.argv[1:]
-            ]
+            # The task may run in a different logon session, where the user's
+            # Explorer clipboard is not available. Forward the sources found
+            # here as explicit paths instead of asking the child to read it.
+            if clipboard_paths:
+                elevate_args = [
+                    *[flag for flag in cli_flags if flag.lower() not in ("/c", "/clip")],
+                    "/n",
+                    *(to_unc_path(path) for path in source_paths_raw),
+                    to_unc_path(dest_path_arg),
+                ]
+            else:
+                elevate_args = [
+                    to_unc_path(a) if not a.startswith("/") else a
+                    for a in sys.argv[1:]
+                ]
             if probe is not None:
+                # The task child runs in another account's desktop session,
+                # where a conflict dialog can never be answered. Resolve
+                # conflicts here instead - this session can show the dialog -
+                # and hand the chosen actions to the child.
+                if parsed["gui"]:
+                    handoff = find_conflicts(file_paths, folder_paths, dest_dir)
+                    if handoff and _conflict_dialog_answerable():
+                        chosen = ConflictDialog(handoff).results
+                        for conflict_dest, action in chosen.items():
+                            elevate_args.append(f"/conflict:{action}|{conflict_dest}")
                 # Proven writable: silent task-scheduler elevation is safe.
                 elevate_args.append(f"/probe:{to_unc_path(probe)}")
                 elevate(BASENAME, elevate_args, allow_task=config.task)
@@ -339,6 +368,7 @@ def _main_impl() -> int:
         folder_flags,
         allow_dialog=parsed["gui"],
         conflict_action=parsed["conflict"],
+        resolutions=handoff_resolutions or None,
     )
 
     if success > 0:
@@ -354,6 +384,29 @@ def _find_probe_arg(args: list[str]) -> str | None:
         if arg.startswith("/probe:"):
             return arg[len("/probe:") :]
     return None
+
+
+def _split_conflict_args(args: list[str]) -> tuple[list[str], dict[str, str]]:
+    """Split `/conflict:action|dest` handoff args from the rest.
+
+    The delegating parent resolves conflicts in its own interactive session
+    and forwards the chosen actions; the elevated child applies them. The
+    pseudo-flags are stripped so validate_args does not silently drop them.
+    """
+    rest = [a for a in args if not a.startswith("/conflict:")]
+    resolutions: dict[str, str] = {}
+    for arg in args:
+        if not arg.startswith("/conflict:"):
+            continue
+        body = arg[len("/conflict:") :]
+        action, sep, dest = body.partition("|")
+        if sep and action in (
+            ConflictDialog.OVERWRITE,
+            ConflictDialog.RENAME,
+            ConflictDialog.SKIP,
+        ):
+            resolutions[dest] = action
+    return rest, resolutions
 
 
 def _check_needs_admin(
@@ -402,6 +455,10 @@ def _launch_setup(args: list[str]) -> bool:
 def _show_error(title: str, msg: str) -> None:
     writeback.dbg(f"error-show {title!r}")
     print(f"{title}: {msg}")
+    if writeback.task_child():
+        # A scheduled-task child may run in another account's invisible
+        # desktop; a modal dialog there would hang the run forever.
+        return
     if not writeback.is_silent():
         return
     import tkinter as tk

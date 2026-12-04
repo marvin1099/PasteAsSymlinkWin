@@ -72,6 +72,31 @@ def test_add_context_menu_uses_branded_key_and_removes_syslink(monkeypatch):
         assert "/gui" in command
 
 
+def test_context_menu_uses_hidden_launcher(monkeypatch):
+    written = []
+    monkeypatch.setattr(
+        context_menu,
+        "_write_entry",
+        lambda root, key, label, icon, cmd, opts: written.append((cmd, opts)) or True,
+    )
+    monkeypatch.setattr(context_menu, "_remove_keys", lambda keys: None)
+
+    context_menu.add_context_menu(
+        r"C:\Program Files\PasteAsSymlinkWin\PasteAsSymlinkWin.exe",
+        "/f",
+        "/j",
+        launcher_path=r"C:\Program Files\PasteAsSymlinkWin\PasteAsSymlinkWin-hidden.vbs",
+    )
+
+    assert written
+    for cmd, opts in written:
+        assert cmd == (
+            'wscript.exe "C:\\Program Files\\PasteAsSymlinkWin\\PasteAsSymlinkWin-hidden.vbs" '
+            '"C:\\Program Files\\PasteAsSymlinkWin\\PasteAsSymlinkWin.exe"'
+        )
+        assert opts == "/f /j /gui "
+
+
 def test_remove_context_menu_cleans_current_and_legacy_keys(monkeypatch):
     deleted = []
     fake_winreg = SimpleNamespace(

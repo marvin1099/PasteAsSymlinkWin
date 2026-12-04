@@ -315,6 +315,13 @@ def test_should_relay_true_with_terminal(monkeypatch):
     assert writeback.should_relay() is True
 
 
+def test_task_child_flag_defaults_to_false(monkeypatch):
+    monkeypatch.setattr(writeback, "_task_child", False)
+    assert writeback.task_child() is False
+    monkeypatch.setattr(writeback, "_task_child", True)
+    assert writeback.task_child() is True
+
+
 def test_null_streams_are_silent(monkeypatch):
     monkeypatch.setattr(writeback, "_silent", False)
     writeback._null_streams()

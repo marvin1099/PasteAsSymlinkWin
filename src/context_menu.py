@@ -58,7 +58,12 @@ def _write_entry(
         return False
 
 
-def add_context_menu(exe_path: str, file_opts: str = "", folder_opts: str = "") -> None:
+def add_context_menu(
+    exe_path: str,
+    file_opts: str = "",
+    folder_opts: str = "",
+    launcher_path: str | None = None,
+) -> None:
     r"""Add context menu entries to the classic context menu.
 
     Tries machine-wide first (HKCR, requires admin), falling back to the
@@ -68,6 +73,10 @@ def add_context_menu(exe_path: str, file_opts: str = "", folder_opts: str = "") 
     """
     icon = _get_icon_path(exe_path)
     cmd = _exe_command(exe_path)
+    if launcher_path:
+        # Explorer starts a console-subsystem exe with a visible window before
+        # Python can hide it. Start it hidden from birth through WScript.
+        cmd = f'wscript.exe "{launcher_path}" {cmd}'
     # /gui: the context menu runs where the user is present, so duplicate
     # names may be resolved with the GUI dialog.
     opts = f"{file_opts} {folder_opts} /gui".split()

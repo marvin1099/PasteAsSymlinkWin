@@ -159,7 +159,9 @@ def task_exists(basename: str, exe_path: str | None = None) -> bool:
     Standard users can be allowed to read/run a task by its scheduler ACL
     while Windows denies them direct reads of the TaskCache registry key.
     When ``exe_path`` is supplied, also require a protected install and its
-    registered, non-temp launcher.
+    registered, non-temp launcher. A task registered by another account is
+    still usable by design: the installer grants Users run rights and the
+    write-probe gates every invocation.
     """
     if exe_path is not None and (
         not is_secure_task_target(exe_path)

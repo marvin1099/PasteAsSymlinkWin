@@ -485,6 +485,27 @@ def resolve_conflicts(
     return {dst: ConflictDialog.SKIP for _, dst, _ in items}
 
 
+def find_conflicts(
+    file_paths: list[str], folder_paths: list[str], dest_dir: str
+) -> list[tuple[str, str, bool]]:
+    """List (source, dest, is_dir) items whose destination name already exists.
+
+    Shared by the delegating parent (which resolves them in its own
+    interactive session) and the elevated child (which applies the
+    resolutions), so both sides compute the identical conflict set.
+    """
+    conflicts = []
+    for src in file_paths:
+        dest = os.path.join(dest_dir, os.path.basename(src))
+        if os.path.exists(dest):
+            conflicts.append((src, dest, False))
+    for src in folder_paths:
+        dest = os.path.join(dest_dir, os.path.basename(src))
+        if os.path.exists(dest):
+            conflicts.append((src, dest, True))
+    return conflicts
+
+
 def process_links(
     file_paths: list[str],
     folder_paths: list[str],
@@ -493,34 +514,31 @@ def process_links(
     folder_flags: str,
     allow_dialog: bool = False,
     conflict_action: str | None = None,
+    resolutions: dict[str, str] | None = None,
 ) -> tuple[int, int]:
     """Create links for all files and folders.
 
     On conflicting destination names the resolution depends on the caller:
     ``conflict_action`` preselects it for automation ("overwrite", "rename"
-    or "skip" - the run never asks and never opens a dialog), otherwise
-    ``resolve_conflicts`` decides between the GUI dialog, the interactive
-    terminal menu and silent skips.
+    or "skip" - the run never asks and never opens a dialog),
+    ``resolutions`` supplies per-destination actions resolved by the
+    delegating parent's dialog, and otherwise ``resolve_conflicts``
+    decides between the GUI dialog, the interactive terminal menu and
+    silent skips.
 
     Returns:
         Tuple of (success_count, skip_count).
     """
-    conflicts = []
-
-    for src in file_paths:
-        dest = os.path.join(dest_dir, os.path.basename(src))
-        if os.path.exists(dest):
-            conflicts.append((src, dest, False))
-
-    for src in folder_paths:
-        dest = os.path.join(dest_dir, os.path.basename(src))
-        if os.path.exists(dest):
-            conflicts.append((src, dest, True))
+    conflicts = find_conflicts(file_paths, folder_paths, dest_dir)
 
     if conflict_action is not None:
         resolutions = {dest: conflict_action for _src, dest, _is_dir in conflicts}
     else:
-        resolutions = resolve_conflicts(conflicts, allow_dialog)
+        base = dict(resolutions) if resolutions else {}
+        unresolved = [(s, d, i) for s, d, i in conflicts if d not in base]
+        if unresolved:
+            base.update(resolve_conflicts(unresolved, allow_dialog))
+        resolutions = base
 
     success = 0
     skipped = 0
