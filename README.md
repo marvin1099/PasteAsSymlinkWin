@@ -42,7 +42,8 @@ classic context-menu item is under **Show more options** (or **Shift+F10**).
 The app reads Explorer's copied paths and creates links in the destination.
 It also accepts newline-separated paths copied as text.
 
-### Windows 11 context menu (manual setup)
+<details>
+<summary><strong>Windows 11 context menu (manual setup, click to expand)</strong></summary>
 
 The installer registers a classic (registry-based) menu entry, and Windows 11
 folds all classic entries into **Show more options** (**Shift+F10**). To get an
@@ -66,6 +67,8 @@ as [Custom Context Menu for Windows 11]
 
 Alternatively, restore the full classic menu with a tweak tool of your
 choice; the installer's entry then sits at the top level again.
+
+</details>
 
 ## Command line
 
