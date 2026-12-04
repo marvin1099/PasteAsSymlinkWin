@@ -296,10 +296,34 @@ def _hide_console_window() -> bool:
     return False
 
 
+def _rebind_std_fds_to_null() -> None:
+    """Point the OS-level std handles (fds 0/1/2) at the NUL device.
+
+    After FreeConsole the old handles reference the detached, now dead
+    console. CPython passes whatever handle sits in fd 0/1/2 to spawned
+    children with STARTF_USESTDHANDLES whenever their output is captured,
+    and CreateProcess then fails with ERROR_INVALID_HANDLE - which
+    silently broke e.g. the scheduled-task query in Explorer-launched
+    runs. Rebinding to NUL gives children valid inherited handles.
+    """
+    try:
+        nul = os.open(os.devnull, os.O_RDWR | getattr(os, "O_BINARY", 0))
+    except OSError:
+        return
+    for fd in (0, 1, 2):
+        with contextlib.suppress(OSError):
+            os.dup2(nul, fd)
+    # The dup2s may have consumed the source fd already (Windows CRT
+    # quirk) - tolerate a failed close.
+    with contextlib.suppress(OSError):
+        os.close(nul)
+
+
 def _null_streams() -> None:
     """Replace std streams with null sinks (silent, no terminal)."""
     global _silent
     _silent = True
+    _rebind_std_fds_to_null()
     if not isinstance(sys.stdout, _SocketStream):
         sys.stdout = _NullStream()
     if not isinstance(sys.stderr, _SocketStream):
