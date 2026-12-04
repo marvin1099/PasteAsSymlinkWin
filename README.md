@@ -75,7 +75,7 @@ operation flag overrides the corresponding default.
 
 Duplicate names at the destination:
 
-- The context menu runs with `/gui`, so duplicates open the GUI conflict
+- The context menu runs with `/g`, so duplicates open the GUI conflict
   dialog (overwrite, rename, or skip).
 - A CLI run in an interactive terminal asks in the terminal instead
   (overwrite, rename, skip, or skip all).
@@ -86,9 +86,9 @@ Duplicate names at the destination:
 
 Clipboard rules:
 
-- With two or more paths, the clipboard is ignored unless `/clip` is set.
+- With two or more paths, the clipboard is ignored unless `/c` is set.
 - With one path, it is the destination and the clipboard supplies the sources.
-- Use `/noclip` to disable clipboard input.
+- Use `/n` to disable clipboard input.
 
 Examples:
 
@@ -148,8 +148,8 @@ The build produces `dist\PasteAsSymlinkWin\` and
 
 The installer stores `PasteAsSymlinkWin.conf` alongside the installed executable.
 Use **Settings → Apps → PasteAsSymlinkWin → Uninstall**, or run
-`PasteAsSymlinkWin-setup.exe /uninstall`. Uninstall removes the registered context
-menu, scheduled task, PATH entry, configuration, and installed files.
+`PasteAsSymlinkWin-setup.exe /u` (`/uninstall`). Uninstall removes the registered
+context menu, scheduled task, PATH entry, configuration, and installed files.
 
 ## License
 
