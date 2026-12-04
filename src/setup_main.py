@@ -4,10 +4,10 @@ The setup executable is a onefile console build that carries the tool
 bundle as an embedded payload and places it where it belongs:
 
 - no flags            interactive install wizard (reinstall when present)
-- /nogui              silent install for the current user
-- /noguiall           silent install for all users (admin)
-- /repair             re-copy tool files and re-register, keep settings
-- /uninstall [/nogui] uninstall (quiet with /nogui)
+- /n (/nogui)         silent install for the current user
+- /a (/noguiall)      silent install for all users (admin)
+- /r (/repair)        re-copy tool files and re-register, keep settings
+- /u (/uninstall)     uninstall (quiet with /n)
 - /help, /?           show usage
 
 Flash policy is the tool's: attach to a terminal when one exists,
@@ -22,14 +22,13 @@ from src.config import APP_BASENAME
 BASENAME = APP_BASENAME
 
 SETUP_HELP = """PasteAsSymlinkWin Setup - Usage:
-  PasteAsSymlinkWin-setup.exe                   Interactive install wizard
-  PasteAsSymlinkWin-setup.exe /nogui            Silent install (current user)
-  PasteAsSymlinkWin-setup.exe /noguiall         Silent install (all users, admin)
-  PasteAsSymlinkWin-setup.exe /repair           Repair installation (keeps settings)
-  PasteAsSymlinkWin-setup.exe /uninstall        Uninstall (asks for confirmation)
-  PasteAsSymlinkWin-setup.exe /uninstall /nogui Uninstall silently
-  PasteAsSymlinkWin-setup.exe /help             Show this help
-  PasteAsSymlinkWin-setup.exe /?                Show this help
+  PasteAsSymlinkWin-setup.exe                Interactive install wizard
+  PasteAsSymlinkWin-setup.exe /n (/nogui)    Silent install (current user)
+  PasteAsSymlinkWin-setup.exe /a (/noguiall) Silent install (all users, admin)
+  PasteAsSymlinkWin-setup.exe /r (/repair)   Repair installation (keeps settings)
+  PasteAsSymlinkWin-setup.exe /u (/uninstall)      Uninstall (asks for confirmation)
+  PasteAsSymlinkWin-setup.exe /u /n (/uninstall /nogui) Uninstall silently
+  PasteAsSymlinkWin-setup.exe /help, /?      Show this help
 
 The wizard also offers Uninstall when an installation is detected.
 """
@@ -40,17 +39,19 @@ def parse_setup_args(argv: list[str]) -> str:
 
     Returns one of ``help``, ``uninstall``, ``repair``, ``install_user``,
     ``install_all`` or ``wizard``. ``/restart`` (elevation relaunch) and
-    unknown flags do not change the mode.
+    unknown flags do not change the mode. Single-letter aliases: /u
+    /uninstall, /r /repair, /a /noguiall, /n /nogui - the setup has its
+    own flag namespace, separate from the tool's.
     """
     if "/help" in argv or "/?" in argv:
         return "help"
-    if "/uninstall" in argv:
+    if "/uninstall" in argv or "/u" in argv:
         return "uninstall"
-    if "/repair" in argv:
+    if "/repair" in argv or "/r" in argv:
         return "repair"
-    if "/noguiall" in argv:
+    if "/noguiall" in argv or "/a" in argv:
         return "install_all"
-    if "/nogui" in argv:
+    if "/nogui" in argv or "/n" in argv:
         return "install_user"
     return "wizard"
 
@@ -74,7 +75,7 @@ def _main_impl() -> None:
     if mode == "uninstall":
         from src.installer import _existing_install, _installed_from_self
 
-        quiet = "/nogui" in sys.argv
+        quiet = "/nogui" in sys.argv or "/n" in sys.argv
         # Entries can exist in both hives at once; the registry cannot know
         # which one invoked us, but this setup exe runs from inside its own
         # installation - that decides.

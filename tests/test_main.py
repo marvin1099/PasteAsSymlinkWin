@@ -131,6 +131,13 @@ class TestConfigFlags:
         assert mainmod._main_impl() == 0
         assert launched == [["/uninstall", "/nogui"]]
 
+    def test_uninstall_single_letter_aliases(self, monkeypatch, tmp_path):
+        """/u /n delegate like /uninstall /nogui."""
+        _conf, launched = self._prep(monkeypatch, tmp_path)
+        monkeypatch.setattr(sys, "argv", ["PasteAsSymlinkWin", "/u", "/n"])
+        assert mainmod._main_impl() == 0
+        assert launched == [["/uninstall", "/nogui"]]
+
     def test_install_flag_delegates_to_setup_wizard(self, monkeypatch, tmp_path):
         _conf, launched = self._prep(monkeypatch, tmp_path)
         monkeypatch.setattr(sys, "argv", ["PasteAsSymlinkWin", "/install"])

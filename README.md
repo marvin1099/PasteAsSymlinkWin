@@ -27,11 +27,11 @@ The setup executable also supports:
 | Command | Action |
 | --- | --- |
 | *(no flags)* | Open the install/repair wizard |
-| `/nogui` | Install for the current user |
-| `/noguiall` | Install for all users (administrator required) |
-| `/repair` | Repair the existing installation and keep its settings |
-| `/uninstall` | Uninstall with confirmation |
-| `/uninstall /nogui` | Uninstall without prompts |
+| `/n` (`/nogui`) | Install for the current user |
+| `/a` (`/noguiall`) | Install for all users (administrator required) |
+| `/r` (`/repair`) | Repair the existing installation and keep its settings |
+| `/u` (`/uninstall`) | Uninstall with confirmation |
+| `/u /n` (`/uninstall /nogui`) | Uninstall without prompts |
 
 ## Use from Explorer
 
@@ -61,14 +61,14 @@ that contain spaces.
 | `/j` | Directory junction |
 | `/w` | Process every wildcard match |
 | `/m` | Process only the first wildcard match |
-| `/clip` | Add clipboard paths to the command-line sources (`/c`) |
-| `/noclip` | Do not read the clipboard (`/n`) |
-| `/g` | Show the GUI conflict dialog on duplicate names |
+| `/c` (`/clip`) | Add clipboard paths to the command-line sources |
+| `/n` (`/noclip`) | Do not read the clipboard |
+| `/g` (`/gui`) | Show the GUI conflict dialog on duplicate names |
 | `/o` | On duplicate names: overwrite (automation, never asks) |
 | `/r` | On duplicate names: rename with a (-N) suffix (automation) |
 | `/s` | On duplicate names: skip (automation) |
-| `/adminfree` | Skip operations configured to require elevation (`/a`) |
-| `/help`, `/?` | Show help |
+| `/a` (`/adminfree`) | Skip operations configured to require elevation |
+| `/?` (`/help`) | Show help |
 
 Installed defaults are file symlinks and directory junctions. An explicit
 operation flag overrides the corresponding default.
@@ -101,9 +101,9 @@ PasteAsSymlinkWin /f /j "C:\destination"
 The third example uses clipboard paths to create file symlinks and directory
 junctions in the destination.
 
-The installed tool also accepts `/resetconfig` (`/x`), `/reconfigure`
-(`/y`), `/install` (`/i`), and `/uninstall` (`/u`). These delegate setup
-actions to `PasteAsSymlinkWin-setup.exe`.
+The installed tool also accepts `/x` (`/resetconfig`), `/y`
+(`/reconfigure`), `/i` (`/install`), and `/u` (`/uninstall`). These
+delegate setup actions to `PasteAsSymlinkWin-setup.exe`.
 
 ## Elevation
 

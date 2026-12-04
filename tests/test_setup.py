@@ -22,6 +22,15 @@ class TestSetupArgDispatch:
         assert parse_setup_args(["/uninstall"]) == "uninstall"
         assert parse_setup_args(["/uninstall", "/nogui"]) == "uninstall"
 
+    def test_single_letter_aliases(self):
+        """/n /a /r /u are the setup's own single-letter forms."""
+        assert parse_setup_args(["/n"]) == "install_user"
+        assert parse_setup_args(["/a"]) == "install_all"
+        assert parse_setup_args(["/r"]) == "repair"
+        assert parse_setup_args(["/u"]) == "uninstall"
+        assert parse_setup_args(["/u", "/n"]) == "uninstall"
+        assert parse_setup_args(["/restart", "/n"]) == "install_user"
+
     def test_repair_mode(self):
         assert parse_setup_args(["/repair"]) == "repair"
 

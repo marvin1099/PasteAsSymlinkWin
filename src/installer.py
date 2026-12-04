@@ -458,7 +458,10 @@ def _do_install(basename: str, cfg: dict) -> bool:
     install_dir = cfg["install_dir"]
     all_users = cfg["all_users"]
     # Keep a silent install silent across the elevated relaunch.
-    elev_flags = [a for a in sys.argv[1:] if a in ("/nogui", "/noguiall", "/repair")]
+    elev_flags = [
+        a for a in sys.argv[1:]
+        if a in ("/nogui", "/n", "/noguiall", "/a", "/repair", "/r")
+    ]
 
     if all_users and not is_admin():
         elevate_force_uac(basename, elev_flags)

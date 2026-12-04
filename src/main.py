@@ -75,10 +75,10 @@ HELP_TEXT = """PasteAsSymlinkWin - Usage:
 
 Setup (PasteAsSymlinkWin-setup.exe):
   (no flags)          Interactive install/repair wizard
-  /nogui              Silent install (current user)
-  /noguiall           Silent install (all users)
-  /repair             Repair installation (keeps settings)
-  /uninstall [/nogui] Uninstall (add /nogui to skip prompts)
+  /n                  Silent install (current user) - /nogui
+  /a                  Silent install (all users) - /noguiall
+  /r                  Repair installation - /repair
+  /u [/n]             Uninstall (add /n to skip prompts) - /uninstall [/nogui]
 
 Flags (for symlink creation):
   /f   File symlink (mklink default, no flag needed)
@@ -179,8 +179,9 @@ def _main_impl() -> int:
     install_mode = parsed["install_mode"]
     if install_mode is True:
         # Uninstall belongs to the setup executable now - delegate to it.
+        # /n (the tool's /nogui alias) keeps the uninstall silent.
         task_scheduler.delete_args_file(BASENAME)
-        quiet = ["/nogui"] if "/nogui" in sys.argv else []
+        quiet = ["/nogui"] if "/nogui" in sys.argv or "/n" in sys.argv else []
         return 0 if _launch_setup(["/uninstall", *quiet]) else 1
 
     if install_mode is False:
