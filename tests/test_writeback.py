@@ -1,11 +1,65 @@
 """Tests for JSON-socket writeback between parent and elevated child."""
 
 import json
+import os
 import socket
 import sys
 import threading
 
+import pytest
+
 from src import writeback
+
+
+@pytest.fixture(autouse=True)
+def _no_std_fd_rebind(monkeypatch):
+    """Keep _null_streams() from repointing the test process's real std fds.
+
+    The NUL rebind is only meaningful in a detached-console process; tests
+    stub it out and cover its logic separately.
+    """
+    monkeypatch.setattr(writeback, "_rebind_std_fds_to_null", lambda: None)
+
+
+_REAL_REBIND = writeback._rebind_std_fds_to_null
+
+
+class _FakeOs:
+    """Stand-in for the os module inside writeback; the real os is untouched."""
+
+    O_RDWR = os.O_RDWR
+    O_BINARY = getattr(os, "O_BINARY", 0)
+
+    def __init__(self, devnull="null.device", open_error=False, dup2_error=False, close_error=False):
+        self.devnull = devnull
+        self._open_error = open_error
+        self._dup2_error = dup2_error
+        self._close_error = close_error
+        self.opened = []
+        self.dup2s = []
+        self.closes = []
+
+    def open(self, path, flags):
+        self.opened.append((path, flags))
+        if self._open_error:
+            raise OSError("no devnull")
+        return 7
+
+    def dup2(self, src, dst):
+        self.dup2s.append((src, dst))
+        if self._dup2_error:
+            raise OSError("stale handle")
+        return dst
+
+    def close(self, fd):
+        self.closes.append(fd)
+        if self._close_error:
+            raise OSError("already consumed")
+
+
+def _restore_real_rebind(monkeypatch):
+    """Undo the autouse stub so the helper's real logic runs."""
+    monkeypatch.setattr(writeback, "_rebind_std_fds_to_null", _REAL_REBIND)
 
 
 class _LineReader:
@@ -262,6 +316,37 @@ def test_null_streams_are_silent(monkeypatch):
     assert isinstance(sys.stdout, writeback._NullStream)
     assert writeback.should_relay() is False
     assert sys.stdout.readline() == ""
+
+
+def test_rebind_std_fds_targets_all_three(monkeypatch):
+    _restore_real_rebind(monkeypatch)
+    fake = _FakeOs()
+    monkeypatch.setattr(writeback, "os", fake)
+    writeback._rebind_std_fds_to_null()
+    assert fake.opened == [
+        ("null.device", os.O_RDWR | getattr(os, "O_BINARY", 0)),
+    ]
+    assert fake.dup2s == [(7, 0), (7, 1), (7, 2)]
+    assert fake.closes == [7]
+
+
+def test_rebind_std_fds_tolerates_open_failure(monkeypatch):
+    _restore_real_rebind(monkeypatch)
+    fake = _FakeOs(open_error=True)
+    monkeypatch.setattr(writeback, "os", fake)
+    writeback._rebind_std_fds_to_null()
+    assert fake.dup2s == []
+    assert fake.closes == []
+
+
+def test_rebind_std_fds_tolerates_dup2_and_close_failure(monkeypatch):
+    _restore_real_rebind(monkeypatch)
+    fake = _FakeOs(dup2_error=True, close_error=True)
+    monkeypatch.setattr(writeback, "os", fake)
+    writeback._rebind_std_fds_to_null()
+    assert fake.opened == [("null.device", os.O_RDWR | getattr(os, "O_BINARY", 0))]
+    assert fake.dup2s == [(7, 0), (7, 1), (7, 2)]
+    assert fake.closes == [7]
 
 
 def test_setup_console_streams_keeps_socket_streams(monkeypatch):

@@ -223,6 +223,9 @@ class TestInstallRegistrationCleanup:
         (source_dir / "main.py").write_text("", encoding="utf-8")
         install_dir = tmp_path / "install"
         monkeypatch.delattr(sys, "frozen", raising=False)
+        # The install flow elevates via UAC when needed; a real prompt would
+        # block the test run, so treat the caller as already elevated.
+        monkeypatch.setattr(installer, "is_admin", lambda: True)
         monkeypatch.setattr(installer, "get_exe_path", lambda: str(setup_script))
         monkeypatch.setattr(installer, "_write_cli_shim", lambda *args: None)
         monkeypatch.setattr(installer, "write_hidden_launcher", lambda path, cwd: path)
