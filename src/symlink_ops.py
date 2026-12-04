@@ -424,7 +424,7 @@ def _terminal_menu(items: list[tuple[str, str, bool]]) -> dict[str, str]:
     """
     resolutions: dict[str, str] = {}
     skip_rest = False
-    for src, dst, is_dir in items:
+    for _src, dst, is_dir in items:
         if skip_rest:
             resolutions[dst] = ConflictDialog.SKIP
             continue

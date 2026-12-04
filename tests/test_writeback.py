@@ -30,7 +30,13 @@ class _FakeOs:
     O_RDWR = os.O_RDWR
     O_BINARY = getattr(os, "O_BINARY", 0)
 
-    def __init__(self, devnull="null.device", open_error=False, dup2_error=False, close_error=False):
+    def __init__(
+        self,
+        devnull="null.device",
+        open_error=False,
+        dup2_error=False,
+        close_error=False,
+    ):
         self.devnull = devnull
         self._open_error = open_error
         self._dup2_error = dup2_error
