@@ -42,6 +42,31 @@ classic context-menu item is under **Show more options** (or **Shift+F10**).
 The app reads Explorer's copied paths and creates links in the destination.
 It also accepts newline-separated paths copied as text.
 
+### Windows 11 context menu (manual setup)
+
+The installer registers a classic (registry-based) menu entry, and Windows 11
+folds all classic entries into **Show more options** (**Shift+F10**). To get an
+entry into the new, compact top-level menu instead, use a shell extension such
+as [Custom Context Menu for Windows 11]
+(https://github.com/ikas-mc/ContextMenuForWindows11) (Microsoft Store or
+[GitHub Releases](https://github.com/ikas-mc/ContextMenuForWindows11/releases)):
+
+1. Install the app, open it, and add a new item named e.g.
+   **Create Symlinks Here** (the app stores menu items as JSON files and can
+   also import from the clipboard).
+2. Use this command so the right-clicked folder becomes the destination and
+   the clipboard supplies the sources:
+   ```bat
+   "C:\Program Files\PasteAsSymlinkWin\PasteAsSymlinkWin.exe" /f /j /g "%1"
+   ```
+   Adjust `/f` and `/j` to the link types you want (see the flag table under
+   *Command line*); `/g` shows the conflict dialog on duplicate names.
+3. Save - the item appears in the new menu under the app's
+   **Custom Context Menu** submenu.
+
+Alternatively, restore the full classic menu with a tweak tool of your
+choice; the installer's entry then sits at the top level again.
+
 ## Command line
 
 With **Add to PATH** enabled, run:
