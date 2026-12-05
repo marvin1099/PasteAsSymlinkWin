@@ -147,6 +147,61 @@ class TestConfigFlags:
         assert launched == [[]]
 
 
+class TestInstallRelay:
+    @staticmethod
+    def _run(monkeypatch, tmp_path, argv, args_file=None):
+        TestPortableMode._isolate(monkeypatch, tmp_path)
+        monkeypatch.setattr(sys, "argv", ["PasteAsSymlinkWin", *argv])
+        monkeypatch.setattr(
+            mainmod.task_scheduler, "read_args_file", lambda b: args_file or []
+        )
+        monkeypatch.setattr(
+            mainmod.task_scheduler, "delete_args_file", lambda b: None
+        )
+        launched = []
+        monkeypatch.setattr(
+            mainmod, "_launch_setup", lambda args: launched.append(args) or True
+        )
+        assert mainmod._main_impl() == 0
+        return launched
+
+    def test_i_forwards_question_mark_to_setup_help(self, monkeypatch, tmp_path):
+        launched = self._run(monkeypatch, tmp_path, ["/i", "/?"])
+        assert launched == [["/?"]]
+
+    def test_i_forwards_repair_and_silent_flags(self, monkeypatch, tmp_path):
+        launched = self._run(monkeypatch, tmp_path, ["/i", "/r"])
+        assert launched == [["/r"]]
+        launched = self._run(monkeypatch, tmp_path, ["/i", "/a"])
+        assert launched == [["/a"]]
+
+    def test_plain_i_opens_the_wizard(self, monkeypatch, tmp_path):
+        launched = self._run(monkeypatch, tmp_path, ["/i"])
+        assert launched == [[]]
+
+    def test_relay_strips_tool_plumbing(self, monkeypatch, tmp_path):
+        launched = self._run(
+            monkeypatch, tmp_path, ["/i", "/writeback", "54321", "/restart"],
+            args_file=["/probe:C:\\dest\\.probe"],
+        )
+        assert launched == [[]]
+
+    def test_relay_forwards_relayed_task_args(self, monkeypatch, tmp_path):
+        """An elevated child relaying /i args forwards them to the setup."""
+        launched = self._run(
+            monkeypatch, tmp_path, ["/taskwriteback", "54321"],
+            args_file=["/i", "/u", "/n"],
+        )
+        # /u after /i wins the parse and takes the uninstall delegation,
+        # which hands the setup the same /uninstall /nogui invocation.
+        assert launched == [["/uninstall", "/nogui"]]
+
+    def test_i_u_n_matches_the_uninstall_delegation(self, monkeypatch, tmp_path):
+        """/i /u /n ends in the same setup call as /u /n."""
+        launched = self._run(monkeypatch, tmp_path, ["/i", "/u", "/n"])
+        assert launched == [["/uninstall", "/nogui"]]
+
+
 class TestExplicitOperationFlags:
     @staticmethod
     def _run(monkeypatch, tmp_path, default_file, default_folder, cli_flag, source_is_dir):

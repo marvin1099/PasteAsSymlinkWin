@@ -84,7 +84,8 @@ HELP_TEXT = """PasteAsSymlinkWin - Usage:
   PasteAsSymlinkWin /x                    Remove config
   PasteAsSymlinkWin /y                    Remove config and rerun setup
   PasteAsSymlinkWin /u [/n]               Uninstall (add /n to skip prompts)
-  PasteAsSymlinkWin /i                    Open the setup wizard
+  PasteAsSymlinkWin /i [setup-flags]      Run the setup: /i (wizard), /i /?,
+                                          /i /r, /i /n, /i /u /n ...
   PasteAsSymlinkWin /?                    Show this help
 
   The last path is the destination; earlier paths are sources.
@@ -105,7 +106,10 @@ Flags:
 
 
 def _main_impl() -> int:
-    if "/help" in sys.argv or "/?" in sys.argv:
+    install_relay = "/i" in sys.argv or "/install" in sys.argv
+    if (
+        "/help" in sys.argv or "/?" in sys.argv
+    ) and not install_relay:
         writeback.dbg(f"help-dispatch silent={writeback.is_silent()}")
         print(HELP_TEXT)
         return 0
@@ -176,15 +180,19 @@ def _main_impl() -> int:
     install_mode = parsed["install_mode"]
     if install_mode is True:
         # Uninstall belongs to the setup executable now - delegate to it.
-        # /n (the tool's /nogui alias) keeps the uninstall silent.
+        # /n (the tool's /nogui alias) keeps the uninstall silent, also
+        # when it arrives through the elevated relay instead of argv.
         task_scheduler.delete_args_file(BASENAME)
-        quiet = ["/nogui"] if "/nogui" in sys.argv or "/n" in sys.argv else []
+        relay_args = sys.argv[1:] + temp_raw
+        quiet = ["/nogui"] if ("/nogui" in relay_args or "/n" in relay_args) else []
         return 0 if _launch_setup(["/uninstall", *quiet]) else 1
 
     if install_mode is False:
-        # /install: open the setup wizard (it re-registers everything).
+        # /i: relay everything to the setup executable - plain "/i" opens
+        # the wizard, "/i /?" shows the setup help, "/i /r" repairs,
+        # "/i /u /n" uninstalls silently.
         task_scheduler.delete_args_file(BASENAME)
-        return 0 if _launch_setup([]) else 1
+        return 0 if _launch_setup(_setup_forward_args(sys.argv[1:], temp_raw)) else 1
 
     admin_file_flags = parse_admin_opts(config.admin_file_opts)
     admin_folder_flags = parse_admin_opts(config.admin_folder_opts)
@@ -366,6 +374,35 @@ def _main_impl() -> int:
     if skipped > 0:
         print(f"Skipped {skipped} item(s)")
     return 0 if success > 0 and skipped == 0 else 1
+
+
+def _setup_forward_args(*arg_lists: list[str]) -> list[str]:
+    """Args to relay to PasteAsSymlinkWin-setup.exe for ``/i``.
+
+    The /i trigger itself and the tool's internal plumbing (/writeback and
+    /taskwriteback plus their numeric ports, /restart, /probe: markers)
+    are stripped; everything else is passed through verbatim so the setup
+    parses it with its own flag set.
+    """
+    drop = {"/i", "/install", "/writeback", "/taskwriteback", "/restart"}
+    out: list[str] = []
+    args = [arg for arg_list in arg_lists for arg in arg_list]
+    index = 0
+    while index < len(args):
+        arg = args[index]
+        low = arg.strip().lower()
+        if low in drop:
+            # The writeback flags travel with a numeric port argument.
+            if index + 1 < len(args) and args[index + 1].isdigit():
+                index += 1
+            index += 1
+            continue
+        if low.startswith("/probe:"):
+            index += 1
+            continue
+        out.append(arg)
+        index += 1
+    return out
 
 
 def _find_probe_arg(args: list[str]) -> str | None:

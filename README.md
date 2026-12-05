@@ -133,8 +133,10 @@ The third example uses clipboard paths to create file symlinks and directory
 junctions in the destination.
 
 The installed tool also accepts `/x` (`/resetconfig`), `/y`
-(`/reconfigure`), `/i` (`/install`), and `/u` (`/uninstall`). These
-delegate setup actions to `PasteAsSymlinkWin-setup.exe`.
+(``/reconfigure``), `/i` (`/install`), and `/u` (`/uninstall`). These
+delegate setup actions to `PasteAsSymlinkWin-setup.exe`. `/i` relays its
+remaining arguments to the setup, so `/i /?` shows the setup help,
+`/i /r` repairs and `/i /a` performs a silent all-users install.
 
 ## Elevation
 
