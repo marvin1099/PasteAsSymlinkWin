@@ -9,10 +9,22 @@ from src.config import APP_BASENAME, LEGACY_BASENAME
 
 BASENAME = APP_BASENAME
 
-_MENU_KEYS = (
+# Machine installs register under the plain product key with the plain
+# label; user installs get their own key and label so both scopes can
+# coexist side by side ("Create Symlinks Here" + "Create User Symlinks
+# Here") without ambiguity about which install a menu entry launches.
+_MACHINE_MENU_KEYS = (
     rf"Directory\shell\{APP_BASENAME}",
     rf"Directory\Background\shell\{APP_BASENAME}",
 )
+_USER_MENU_KEYS = (
+    rf"Directory\shell\{APP_BASENAME}User",
+    rf"Directory\Background\shell\{APP_BASENAME}User",
+)
+_MACHINE_LABEL = "Create Symlinks Here"
+_USER_LABEL = "Create User Symlinks Here"
+# Backwards-compatible alias for the machine-scope key set.
+_MENU_KEYS = _MACHINE_MENU_KEYS
 _LEGACY_MENU_KEYS = (
     r"Directory\shell\SysLink",
     r"Directory\Background\shell\SysLink",
@@ -63,11 +75,14 @@ def add_context_menu(
     file_opts: str = "",
     folder_opts: str = "",
     launcher_path: str | None = None,
+    user_scope: bool = False,
 ) -> None:
     r"""Add context menu entries to the classic context menu.
 
-    Tries machine-wide first (HKCR, requires admin), falling back to the
-    current user's classes view (HKCU\Software\Classes, no admin needed).
+    Machine scope (default) tries machine-wide first (HKCR, requires
+    admin), falling back to the current user's classes view; user scope
+    writes the dedicated ``{APP_BASENAME}User`` keys so it coexists with a
+    machine install's menu instead of overriding it.
 
     Note: On Windows 11 the classic menu appears via "Show more options".
     """
@@ -84,28 +99,59 @@ def add_context_menu(
     if full_opts:
         full_opts = full_opts + " "
 
-    # Remove the old generic SysLink entry so an upgrade cannot leave a
-    # duplicate/stale menu item pointing at the previous executable name.
-    _remove_keys(_LEGACY_MENU_KEYS)
-    entries = [(key, "Create Symlinks Here", icon) for key in _MENU_KEYS]
+    menu_keys = _USER_MENU_KEYS if user_scope else _MACHINE_MENU_KEYS
+    label = _USER_LABEL if user_scope else _MACHINE_LABEL
+    entries = [(key, label, icon) for key in menu_keys]
 
-    for subkey, label, ico in entries:
+    if user_scope:
+        # A user install must never touch the machine menu (a separate
+        # install): sweep only HKCU. Old versions wrote user menus under
+        # the shared plain key name - clean those leftovers up here.
+        _remove_keys_in_roots(_LEGACY_MENU_KEYS, (winreg.HKEY_CURRENT_USER,))
+        _remove_keys_in_roots(_MACHINE_MENU_KEYS, (winreg.HKEY_CURRENT_USER,))
+    else:
+        # Machine (re)install: refresh the plain keys in both hives (the
+        # HKCU copies are leftovers from older user-scope installs) and
+        # clear the legacy generic entries. User-scope keys of possibly
+        # existing per-user installs are left alone.
+        _remove_keys(_LEGACY_MENU_KEYS)
+        _remove_keys(_MACHINE_MENU_KEYS)
+
+    for subkey, menu_label, menu_icon in entries:
         for root in (winreg.HKEY_CLASSES_ROOT, winreg.HKEY_CURRENT_USER):
             full_subkey = (
                 subkey if root is winreg.HKEY_CLASSES_ROOT else "Software\\Classes\\" + subkey
             )
-            if _write_entry(root, full_subkey, label, ico, cmd, full_opts):
+            if _write_entry(root, full_subkey, menu_label, menu_icon, cmd, full_opts):
                 break
 
 
-def remove_context_menu() -> None:
-    """Remove current and legacy classic context-menu entries."""
-    _remove_keys((*_MENU_KEYS, *_LEGACY_MENU_KEYS))
+def remove_context_menu(all_users: bool = False) -> None:
+    """Remove this scope's menu entries plus the legacy keys.
+
+    Per-user scope only sweeps HKCU: the machine menu in HKCR belongs to a
+    separate installation and must survive a per-user uninstall. Machine
+    scope clears the plain keys and legacy entries from both hives.
+    """
+    if all_users:
+        _remove_keys(_MACHINE_MENU_KEYS)
+        _remove_keys(_LEGACY_MENU_KEYS)
+    else:
+        _remove_keys_in_roots(_USER_MENU_KEYS, (winreg.HKEY_CURRENT_USER,))
+        _remove_keys_in_roots(_MACHINE_MENU_KEYS, (winreg.HKEY_CURRENT_USER,))
+        _remove_keys_in_roots(_LEGACY_MENU_KEYS, (winreg.HKEY_CURRENT_USER,))
 
 
 def _remove_keys(keys: tuple[str, ...]) -> None:
     """Remove shell keys from both the merged and per-user classes hives."""
-    for root in (winreg.HKEY_CLASSES_ROOT, winreg.HKEY_CURRENT_USER):
+    _remove_keys_in_roots(
+        keys, (winreg.HKEY_CLASSES_ROOT, winreg.HKEY_CURRENT_USER)
+    )
+
+
+def _remove_keys_in_roots(keys: tuple[str, ...], roots: tuple) -> None:
+    """Remove shell keys from the given classes hives."""
+    for root in roots:
         for subkey in keys:
             full_subkey = (
                 subkey if root is winreg.HKEY_CLASSES_ROOT else "Software\\Classes\\" + subkey

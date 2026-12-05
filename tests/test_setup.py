@@ -96,7 +96,7 @@ class TestAppSubfolderLayout:
         monkeypatch.setattr(installer, "add_to_path", lambda *args, **kwargs: None)
         monkeypatch.setattr(installer, "add_uninstall_entry", lambda *args, **kwargs: None)
         monkeypatch.setattr(installer, "remove_uninstall_entry", lambda **kwargs: None)
-        monkeypatch.setattr(installer, "remove_context_menu", lambda: None)
+        monkeypatch.setattr(installer, "remove_context_menu", lambda *a, **k: None)
         monkeypatch.setattr(installer.task_scheduler, "delete_task", lambda *args, **kwargs: None)
 
         install = tmp_path / "install"
@@ -144,7 +144,7 @@ class TestAppSubfolderLayout:
         monkeypatch.setattr(installer, "add_to_path", lambda *args, **kwargs: None)
         monkeypatch.setattr(installer, "add_uninstall_entry", lambda *args, **kwargs: None)
         monkeypatch.setattr(installer, "remove_uninstall_entry", lambda **kwargs: None)
-        monkeypatch.setattr(installer, "remove_context_menu", lambda: None)
+        monkeypatch.setattr(installer, "remove_context_menu", lambda *a, **k: None)
         monkeypatch.setattr(installer.task_scheduler, "delete_task", lambda *args, **kwargs: None)
 
         cfg = installer._config_as_cfg(str(install), "PasteAsSymlinkWin")
@@ -283,7 +283,7 @@ class TestInstallRegistrationCleanup:
         monkeypatch.setattr(installer, "remove_uninstall_entry", lambda **kwargs: None)
 
         calls = []
-        monkeypatch.setattr(installer, "remove_context_menu", lambda: calls.append("menu"))
+        monkeypatch.setattr(installer, "remove_context_menu", lambda *a, **k: calls.append("menu"))
         monkeypatch.setattr(
             installer.task_scheduler,
             "delete_task",
@@ -329,7 +329,7 @@ class TestInstallRegistrationCleanup:
         monkeypatch.setattr(installer, "get_exe_path", lambda: str(setup_script))
         monkeypatch.setattr(installer, "_write_cli_shim", lambda *args: None)
         monkeypatch.setattr(installer, "write_hidden_launcher", lambda path, cwd: path)
-        monkeypatch.setattr(installer, "remove_context_menu", lambda: None)
+        monkeypatch.setattr(installer, "remove_context_menu", lambda *a, **k: None)
         monkeypatch.setattr(installer, "add_to_path", lambda *args, **kwargs: None)
         monkeypatch.setattr(installer, "add_uninstall_entry", lambda *args, **kwargs: None)
         monkeypatch.setattr(installer, "remove_uninstall_entry", lambda **kwargs: None)
@@ -584,7 +584,7 @@ class TestUninstallFlow:
             lambda install_dir, paths: calls.append(("selfdel",)),
         )
         monkeypatch.setattr(
-            context_menu, "remove_context_menu", lambda: calls.append(("ctx",))
+            context_menu, "remove_context_menu", lambda *a, **k: calls.append(("ctx",))
         )
         return calls
 

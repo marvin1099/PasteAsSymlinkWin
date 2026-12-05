@@ -36,7 +36,10 @@ The setup executable also supports:
 ## Use from Explorer
 
 Copy files or folders in Explorer with **Ctrl+C**, then right-click the
-destination folder and choose **Create Symlinks Here**. On Windows 11, this
+destination folder and choose **Create Symlinks Here**. On a per-user
+install the entry is labelled **Create User Symlinks Here**; with both a
+machine and a per-user install present, both entries appear and each
+launches its own installation. On Windows 11, this
 classic context-menu item is under **Show more options** (or **Shift+F10**).
 
 The app reads Explorer's copied paths and creates links in the destination.

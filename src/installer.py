@@ -587,9 +587,12 @@ def _do_install(basename: str, cfg: dict) -> bool:
     cmd_prefix = f'wscript.exe "{launcher}" {cmd_prefix}'
 
     if cfg["add_context"]:
-        add_context_menu(script_dest, file_opts, folder_opts, launcher_path=launcher)
+        add_context_menu(
+            script_dest, file_opts, folder_opts, launcher_path=launcher,
+            user_scope=not all_users,
+        )
     else:
-        remove_context_menu()
+        remove_context_menu(all_users=all_users)
 
     if basename != LEGACY_BASENAME:
         task_scheduler.delete_task(LEGACY_BASENAME)
@@ -901,7 +904,7 @@ def run_uninstaller(
 
     from src.context_menu import remove_context_menu
 
-    remove_context_menu()
+    remove_context_menu(all_users=config.all_users)
 
     remove_from_path(install_dir, all_users=False)
     remove_from_path(install_dir, all_users=True)
