@@ -118,7 +118,15 @@ def add_context_menu(
         _remove_keys(_MACHINE_MENU_KEYS)
 
     for subkey, menu_label, menu_icon in entries:
-        for root in (winreg.HKEY_CLASSES_ROOT, winreg.HKEY_CURRENT_USER):
+        if user_scope:
+            # A user menu belongs in the current user's classes only. Even
+            # an admin running a per-user install must not publish it
+            # machine-wide: HKCR would show it to every user, pointing at
+            # this account's private install.
+            roots = (winreg.HKEY_CURRENT_USER,)
+        else:
+            roots = (winreg.HKEY_CLASSES_ROOT, winreg.HKEY_CURRENT_USER)
+        for root in roots:
             full_subkey = (
                 subkey if root is winreg.HKEY_CLASSES_ROOT else "Software\\Classes\\" + subkey
             )

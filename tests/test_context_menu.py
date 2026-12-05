@@ -111,6 +111,35 @@ def test_user_scope_menu_uses_dedicated_key_and_label(monkeypatch):
     assert "Create Symlinks Here" not in written
 
 
+def test_user_scope_menu_never_writes_hkcr_even_for_admin(monkeypatch):
+    """An admin doing a per-user install must not publish the user menu
+    machine-wide - HKCR would show it to every user with dead paths."""
+    created = []
+
+    def create_key(root, path, *_args):
+        created.append((root, path))
+        return (root, path)
+
+    fake_winreg = SimpleNamespace(
+        HKEY_CLASSES_ROOT=1,
+        HKEY_CURRENT_USER=2,
+        KEY_ALL_ACCESS=3,
+        REG_SZ=4,
+        CreateKeyEx=create_key,
+        SetValueEx=lambda *args: None,
+        CloseKey=lambda *_args: None,
+        DeleteKeyEx=lambda *args: None,
+    )
+    monkeypatch.setattr(context_menu, "winreg", fake_winreg)
+
+    context_menu.add_context_menu(
+        r"C:\Users\u\PasteAsSymlinkWin\PasteAsSymlinkWinUser.exe", user_scope=True
+    )
+
+    assert created
+    assert all(root == 2 for root, _path in created)
+
+
 def test_context_menu_uses_hidden_launcher(monkeypatch):
     written = []
     monkeypatch.setattr(

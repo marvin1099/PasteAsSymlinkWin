@@ -208,6 +208,9 @@ class TestAppSubfolderLayout:
 
         cfg = installer._config_as_cfg(str(install), "PasteAsSymlinkWin")
         assert cfg is not None and cfg["file_opts"] == "/h"
+        # A real add_context_menu run would write the real registry when
+        # the suite runs elevated - keep registration out of the test.
+        monkeypatch.setattr(installer, "add_context_menu", lambda *args, **kwargs: None)
         installer._do_install("PasteAsSymlinkWin", cfg)
 
         assert (install / "app" / "PasteAsSymlinkWin.conf").is_file()
