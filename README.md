@@ -82,7 +82,9 @@ PasteAsSymlinkWin [/flags] <source>... <destination>
 ```
 
 The last path is the destination folder; earlier paths are sources. Quote paths
-that contain spaces.
+that contain spaces. Avoid a trailing backslash before the closing quote -
+`"C:\dir\"` reaches the tool as a stray-quote-mangled argument; use
+`"C:\dir"` instead.
 
 | Flag | Operation |
 | --- | --- |

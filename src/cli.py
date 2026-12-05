@@ -137,6 +137,14 @@ def validate_path(path: str) -> str | None:
     """
     if not path:
         return None
+    # Windows argv parsing turns a trailing backslash before a closing
+    # quote ("C:\dir\") into a stray literal quote at the end of the
+    # argument. A quote can never appear in a filename, so a trailing
+    # one is always that artifact - drop it instead of the whole path.
+    stripped = path.rstrip('"')
+    if not stripped:
+        return None
+    path = stripped
     try:
         p = PureWindowsPath(path)
         if p.drive and not p.root:
@@ -153,23 +161,48 @@ def validate_args(args: list[str]) -> tuple[list[str], list[str]]:
 
     Returns:
         (valid_flags, valid_paths) — lists of validated arguments.
-        Invalid args are silently dropped.
+        Invalid args are reported, never silently swallowed.
     """
-    flags = []
-    paths = []
+    flags: list[str] = []
+    paths: list[str] = []
     for arg in args:
-        arg_stripped = arg.strip()
-        if not arg_stripped:
-            continue
-        # A forward-slash UNC path (//server/share) must not be mistaken for
-        # a flag just because it starts with "/".
-        if arg_stripped.startswith("//"):
-            if validate_path(arg_stripped) is not None:
-                paths.append(arg_stripped)
-        elif arg_stripped.startswith("/"):
-            if arg_stripped.lower() in VALID_FLAGS:
-                flags.append(arg_stripped)
-        else:
-            if validate_path(arg_stripped) is not None:
-                paths.append(arg_stripped)
+        _validate_single_arg(arg, flags, paths)
     return flags, paths
+
+
+def _validate_single_arg(arg: str, flags: list[str], paths: list[str]) -> None:
+    """Classify one raw argument; recurses into quote-mangling debris."""
+    arg_stripped = arg.strip()
+    if not arg_stripped:
+        return
+    # A forward-slash UNC path (//server/share) must not be mistaken for
+    # a flag just because it starts with "/".
+    if arg_stripped.startswith("//"):
+        valid = validate_path(arg_stripped)
+        if valid is not None:
+            paths.append(valid)
+        else:
+            print(f"Ignored invalid path argument: {arg!r}")
+        return
+    if arg_stripped.startswith("/"):
+        if arg_stripped.lower() in VALID_FLAGS:
+            flags.append(arg_stripped)
+        return
+    candidate = arg_stripped
+    debris: list[str] = []
+    if '"' in candidate:
+        # "C:\dir\" argv mangling: the escaped closing quote swallows the
+        # rest of the command line into this one argument. Recover the
+        # intended path up to the stray quote and re-tokenize the rest.
+        head, _stray, tail = candidate.partition('"')
+        candidate = head
+        debris = tail.split()
+    valid = validate_path(candidate) if candidate else None
+    if valid is not None:
+        paths.append(valid)
+    else:
+        # Never silent: a dropped destination looks exactly like
+        # "no destination" and is undebuggable from the outside.
+        print(f"Ignored invalid path argument: {arg!r}")
+    for token in debris:
+        _validate_single_arg(token, flags, paths)

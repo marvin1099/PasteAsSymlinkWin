@@ -264,6 +264,15 @@ def test_validate_path_control_chars():
     assert validate_path("C:\\test\rfile.txt") is None
 
 
+def test_validate_path_strips_trailing_quote_artifact():
+    """`prog "C:\\dir\\"` reaches the tool as C:\\dir" (escaped quote)."""
+    assert validate_path('C:\\dir"') == "C:\\dir"
+    assert validate_path('C:\\dir sub\\"') == "C:\\dir sub\\"
+    assert validate_path('"') is None
+    # Internal quotes are still rejected: those are real injection risks.
+    assert validate_path('C:\\test"quote\\file.txt') is None
+
+
 # ── validate_args ──
 
 
@@ -284,6 +293,27 @@ def test_validate_args_drops_invalid_flags():
     flags, paths = validate_args(["/f", "/z", "/q"])
     assert flags == ["/f"]
     assert paths == []
+
+
+def test_validate_args_warns_when_dropping_a_path(capsys):
+    flags, paths = validate_args(["/f", "C:\\bad|calc"])
+    assert flags == ["/f"]
+    assert paths == []
+    assert "Ignored invalid path argument" in capsys.readouterr().out
+
+
+def test_validate_args_recovers_quote_mangled_argument(capsys):
+    """`prog "C:\\dir\\" /n` arrives as one mangled argument plus debris."""
+    flags, paths = validate_args(['C:\\Program Files\\App" /n'])
+    assert paths == ["C:\\Program Files\\App"]
+    assert flags == ["/n"]
+    assert "Ignored" not in capsys.readouterr().out
+
+
+def test_validate_args_recovers_mangled_argument_with_extra_path():
+    flags, paths = validate_args(['C:\\dest\\" C:\\other'])
+    assert paths == ["C:\\dest\\", "C:\\other"]
+    assert flags == []
 
 
 # ── Config roundtrip ──
