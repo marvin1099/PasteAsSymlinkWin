@@ -31,20 +31,24 @@ from src.elevation import (
     get_exe_path,
     is_admin,
 )
-from src.pathresolver import resolve_paths, to_unc_path
+from src.pathresolver import is_network_path, resolve_paths, to_unc_path
 from src.symlink_ops import (
     ConflictDialog,
     _conflict_dialog_answerable,
     _interactive_terminal,
     _terminal_menu,
+    check_delete_access,
     create_write_probe,
     find_conflicts,
     process_links,
-    remove_probe_files,
+    remove_probe,
     verify_write_probe,
 )
 
 BASENAME = APP_BASENAME
+_CONFLICT_OVERWRITE = ConflictDialog.OVERWRITE
+_CONFLICT_RENAME = ConflictDialog.RENAME
+_CONFLICT_SKIP = ConflictDialog.SKIP
 
 
 def get_install_dir() -> str:
@@ -109,9 +113,7 @@ Flags:
 
 def _main_impl() -> int:
     install_relay = "/i" in sys.argv or "/install" in sys.argv
-    if (
-        "/help" in sys.argv or "/?" in sys.argv
-    ) and not install_relay:
+    if ("/help" in sys.argv or "/?" in sys.argv) and not install_relay:
         writeback.dbg(f"help-dispatch silent={writeback.is_silent()}")
         print(HELP_TEXT)
         return 0
@@ -120,8 +122,10 @@ def _main_impl() -> int:
     config = Config(install_dir, BASENAME)
 
     if (
-        "/resetconfig" in sys.argv or "/x" in sys.argv
-        or "/reconfigure" in sys.argv or "/y" in sys.argv
+        "/resetconfig" in sys.argv
+        or "/x" in sys.argv
+        or "/reconfigure" in sys.argv
+        or "/y" in sys.argv
     ):
         config.delete()
         print(f"Config removed: {config.path}")
@@ -268,15 +272,14 @@ def _main_impl() -> int:
         admin_folder_flags,
     )
 
-    admin_free = (
-        "/adminfree" in sys.argv or "/a" in sys.argv or config.admin_free
-    )
+    admin_free = "/adminfree" in sys.argv or "/a" in sys.argv or config.admin_free
+    process_resolutions = handoff_resolutions or None
 
     # Elevation safety:
-    # The silent task-scheduler elevator can be triggered by any user, so it is
-    # only trusted when a write-probe (created by THIS process inside the
-    # destination) can be verified by the elevated child. Without that proof we
-    # fall back to an explicit UAC prompt, where the OS shows a consent dialog.
+    # The silent task-scheduler elevator can be triggered by any user, so the
+    # caller must prove it can write to the destination. Overwrite actions also
+    # check delete access to the existing item before using that silent path.
+    # Without the required proof, use explicit UAC consent instead.
     if is_admin():
         # An elevated token is not proof by itself: the silent task-scheduler
         # path also runs elevated but can be triggered by any user. Accept the
@@ -284,25 +287,19 @@ def _main_impl() -> int:
         # or when the request arrived with consent (UAC /restart flag, or args
         # typed directly in an already-elevated shell). A silent launch whose
         # args came only from the user-writable temp file is refused.
-        try:
-            verified = bool(probe_arg) and verify_write_probe(dest_dir, probe_arg)
-            if not verified and "/restart" not in sys.argv and not cli_paths:
-                _show_error(
-                    "Access denied",
-                    "Write access to the destination could not be verified."
-                    "\nOperation refused.",
-                )
-                task_scheduler.delete_args_file(BASENAME)
-                return 1
-        finally:
-            # Never leave probe files behind - also on the refusal path
-            # (verify_write_probe removes the verified one itself).
-            remove_probe_files(dest_dir)
+        verified = bool(probe_arg) and verify_write_probe(dest_dir, probe_arg)
+        if not verified and "/restart" not in sys.argv and not cli_paths:
+            _show_error(
+                "Access denied",
+                "Write access to the destination could not be verified.\nOperation refused.",
+            )
+            task_scheduler.delete_args_file(BASENAME)
+            return 1
     elif admin_free:
         probe = create_write_probe(dest_dir)
         need = needs_admin or probe is None
         if probe:
-            remove_probe_files(dest_dir)
+            remove_probe(probe)
         if need:
             print(
                 "Skipped: admin-free mode — operation needs admin or the"
@@ -313,18 +310,106 @@ def _main_impl() -> int:
             return 1
     else:
         probe = create_write_probe(dest_dir)
+
+        # Resolve conflicts in this caller before deciding whether to elevate.
+        # The selected action determines whether an existing item needs
+        # delete permission, and the caller owns the interactive terminal.
+        conflicts = find_conflicts(file_paths, folder_paths, dest_dir)
+        planned_resolutions = dict(handoff_resolutions)
+        forwarded_resolutions = dict(handoff_resolutions)
+        unresolved = [item for item in conflicts if item[1] not in planned_resolutions]
+        if parsed["conflict"] is not None:
+            for _src, conflict_dest, _is_dir in conflicts:
+                planned_resolutions[conflict_dest] = parsed["conflict"]
+        elif unresolved:
+            chosen: dict[str, str] = {}
+            if parsed["gui"]:
+                if _conflict_dialog_answerable():
+                    chosen = ConflictDialog(list(unresolved)).results
+            elif _interactive_terminal():
+                chosen = _terminal_menu(list(unresolved))
+            writeback.dbg(f"conflict-dialog: chosen={chosen!r}")
+
+            for _src, conflict_dest, _is_dir in unresolved:
+                # Non-interactive runs and a closed dialog retain the
+                # documented skip behavior; they must not elevate for items
+                # that will not be touched.
+                planned_resolutions[conflict_dest] = chosen.get(conflict_dest, _CONFLICT_SKIP)
+            forwarded_resolutions.update(planned_resolutions)
+
         writeback.dbg(
-            f"elevation-check: needs_admin={needs_admin} "
-            f"probe_created={probe is not None} task_enabled={config.task}"
+            f"conflict-plan: conflicts={conflicts!r} "
+            f"planned={planned_resolutions!r} "
+            f"forwarded={forwarded_resolutions!r} "
+            f"conflict_flag={parsed['conflict']!r}"
         )
-        if needs_admin or probe is None:
+
+        active_files = [
+            src
+            for src in file_paths
+            if planned_resolutions.get(os.path.join(dest_dir, os.path.basename(src)))
+            != _CONFLICT_SKIP
+        ]
+        active_folders = [
+            src
+            for src in folder_paths
+            if planned_resolutions.get(os.path.join(dest_dir, os.path.basename(src)))
+            != _CONFLICT_SKIP
+        ]
+        has_active_work = bool(active_files or active_folders)
+        # S4U logon grants no network credentials: mapped drives and SMB
+        # sessions belong to the caller's logon session, so a silent task
+        # child cannot access a UNC or mapped-drive path. Network-backed
+        # operations must use UAC, whose consent token keeps the user's
+        # share credentials. Sources count too: the child re-resolves and
+        # classifies them, which itself touches the share.
+        network_backed = is_network_path(dest_dir) or any(
+            is_network_path(src) for src in (*active_files, *active_folders)
+        )
+        operation_needs_admin = _check_needs_admin(
+            bool(active_files),
+            bool(active_folders),
+            parsed["file_flags"],
+            parsed["folder_flags"],
+            admin_file_flags,
+            admin_folder_flags,
+        )
+
+        overwrite_needs_uac = False
+        if probe is not None:
+            for _src, conflict_dest, _is_dir in conflicts:
+                if planned_resolutions.get(conflict_dest) != _CONFLICT_OVERWRITE:
+                    continue
+                delete_access = check_delete_access(conflict_dest)
+                if delete_access is False or (delete_access is None and operation_needs_admin):
+                    # Do not let silent elevation cross an ACL boundary on an
+                    # existing item. Require explicit UAC consent instead.
+                    # When an admin operation would otherwise use the task,
+                    # uncertainty also falls back to consent.
+                    overwrite_needs_uac = True
+                    break
+
+        writeback.dbg(
+            f"elevation-check: needs_admin={operation_needs_admin} "
+            f"probe_created={probe is not None} "
+            f"overwrite_needs_uac={overwrite_needs_uac} "
+            f"network_backed={network_backed} "
+            f"task_enabled={config.task}"
+        )
+        needs_directory_uac = has_active_work and probe is None
+        if operation_needs_admin or needs_directory_uac or overwrite_needs_uac or network_backed:
             task_scheduler.delete_args_file(BASENAME)
             # The task may run in a different logon session, where the user's
             # Explorer clipboard is not available. Forward the sources found
             # here as explicit paths instead of asking the child to read it.
             if clipboard_paths:
                 elevate_args = [
-                    *[flag for flag in cli_flags if flag.lower() not in ("/c", "/clip")],
+                    *[
+                        flag
+                        for flag in cli_flags
+                        if flag.lower() not in ("/c", "/clip")
+                        and not flag.lower().startswith("/probe:")
+                    ],
                     "/n",
                     *(to_unc_path(path) for path in source_paths_raw),
                     to_unc_path(dest_path_arg),
@@ -333,42 +418,40 @@ def _main_impl() -> int:
                 elevate_args = [
                     to_unc_path(a) if not a.startswith("/") else a
                     for a in sys.argv[1:]
+                    if not a.lower().startswith("/probe:")
                 ]
-            # Conflict resolution must happen HERE: this process owns the
-            # terminal or desktop the user answers in, while an elevated
-            # child may run without either. GUI runs (/g) get the dialog,
-            # interactive terminal runs get the terminal menu; anything
-            # else keeps the documented skip behavior. Preselected actions
-            # (/o /r /s) are automation: the run never asks, in neither
-            # this process nor the elevated child.
-            chosen: dict[str, str] | None = None
-            if (
-                (parsed["gui"] or _interactive_terminal())
-                and parsed["conflict"] is None
-            ):
-                handoff = find_conflicts(file_paths, folder_paths, dest_dir)
-                if handoff:
-                    if parsed["gui"]:
-                        if _conflict_dialog_answerable():
-                            chosen = ConflictDialog(handoff).results
-                    elif _interactive_terminal():
-                        chosen = _terminal_menu(handoff)
-                if chosen:
-                    for conflict_dest, action in chosen.items():
-                        elevate_args.append(f"/conflict:{action}|{conflict_dest}")
+            if parsed["conflict"] is None:
+                for conflict_dest, action in forwarded_resolutions.items():
+                    # The child resolves its conflict set against the UNC
+                    # destination, so forwarded keys must use the same
+                    # path form or the choice would not match.
+                    elevate_args.append(f"/conflict:{action}|{to_unc_path(conflict_dest)}")
             if probe is not None:
-                # Proven writable: silent task-scheduler elevation is safe.
+                # Keep the caller-created proof attached to either elevation
+                # path so the child can verify and clean it up.
                 elevate_args.append(f"/probe:{to_unc_path(probe)}")
-                elevate(BASENAME, elevate_args, allow_task=config.task)
-            else:
-                # Cannot prove write access: require an explicit UAC prompt.
+            writeback.dbg(f"elevate-args: {elevate_args!r}")
+            process_resolutions = planned_resolutions or None
+            if needs_directory_uac or overwrite_needs_uac or network_backed:
+                # A failed directory probe, a protected overwrite, or a
+                # network-backed path requires explicit consent; do not
+                # silently use the scheduled task.
                 elevate_force_uac(BASENAME, elevate_args)
+            else:
+                # The caller proved access to the destination and any
+                # overwritten item, so configured admin operations may use
+                # the installed silent task.
+                elevate(BASENAME, elevate_args, allow_task=config.task)
             # elevate() normally never returns (it exits the process). If it
             # did, no elevated child is running, so this process still owns
-            # the probe and must clean it up.
-            remove_probe_files(dest_dir)
+            # the probe and must clean it up. A concurrent run's probe is
+            # never touched.
+            if probe:
+                remove_probe(probe)
             return 1
-        remove_probe_files(dest_dir)
+        if probe:
+            remove_probe(probe)
+        process_resolutions = planned_resolutions or None
 
     task_scheduler.delete_args_file(BASENAME)
 
@@ -380,7 +463,7 @@ def _main_impl() -> int:
         folder_flags,
         allow_dialog=parsed["gui"],
         conflict_action=parsed["conflict"],
-        resolutions=handoff_resolutions or None,
+        resolutions=process_resolutions,
     )
 
     if success > 0:
@@ -442,9 +525,9 @@ def _split_conflict_args(args: list[str]) -> tuple[list[str], dict[str, str]]:
         body = arg[len("/conflict:") :]
         action, sep, dest = body.partition("|")
         if sep and action in (
-            ConflictDialog.OVERWRITE,
-            ConflictDialog.RENAME,
-            ConflictDialog.SKIP,
+            _CONFLICT_OVERWRITE,
+            _CONFLICT_RENAME,
+            _CONFLICT_SKIP,
         ):
             resolutions[dest] = action
     return rest, resolutions
@@ -471,14 +554,21 @@ def _find_setup_exe(install_dir: str) -> str | None:
         install_dir,
         os.path.dirname(exe_dir) if os.path.basename(exe_dir) == APP_DIR_NAME else exe_dir,
     )
-    candidates = [
-        os.path.join(base, APP_DIR_NAME, SETUP_EXE_NAME) for base in install_bases
-    ] + [
-        os.path.join(base, SETUP_EXE_NAME) for base in install_bases  # old flat layout
-    ] + [
-        os.path.join(os.environ.get("LOCALAPPDATA", ""), BASENAME, APP_DIR_NAME, SETUP_EXE_NAME),
-        os.path.join(os.environ.get("PROGRAMFILES", ""), BASENAME, APP_DIR_NAME, SETUP_EXE_NAME),
-    ]
+    candidates = (
+        [os.path.join(base, APP_DIR_NAME, SETUP_EXE_NAME) for base in install_bases]
+        + [
+            os.path.join(base, SETUP_EXE_NAME)
+            for base in install_bases  # old flat layout
+        ]
+        + [
+            os.path.join(
+                os.environ.get("LOCALAPPDATA", ""), BASENAME, APP_DIR_NAME, SETUP_EXE_NAME
+            ),
+            os.path.join(
+                os.environ.get("PROGRAMFILES", ""), BASENAME, APP_DIR_NAME, SETUP_EXE_NAME
+            ),
+        ]
+    )
     for path in candidates:
         if path and os.path.isfile(path):
             return path
@@ -526,6 +616,12 @@ def main() -> int:
     if writeback.invalid_task_invocation():
         writeback.dbg("invalid scheduled-task bootstrap")
         return 1
+    if writeback.orphaned_task_child():
+        # A scheduled-task child that lost its parent: the parent already
+        # started a fallback (UAC), and this child has no arguments. Exit
+        # quietly instead of erroring into an invisible desktop.
+        writeback.dbg("orphaned task child; parent handled the request")
+        return 0
     writeback.setup_console_streams(writeback_child)
     code = 0
     try:

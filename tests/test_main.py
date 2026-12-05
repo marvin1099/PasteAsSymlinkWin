@@ -20,9 +20,7 @@ class TestPortableMode:
         self._isolate(monkeypatch, tmp_path)
         monkeypatch.setattr(sys, "argv", ["PasteAsSymlinkWin", "/noclip"])
         errors = []
-        monkeypatch.setattr(
-            mainmod, "_show_error", lambda title, msg: errors.append(title)
-        )
+        monkeypatch.setattr(mainmod, "_show_error", lambda title, msg: errors.append(title))
         assert mainmod._main_impl() == 1
         # Reaches the normal "no destination" path without the wizard.
         assert errors == ["No destination path"]
@@ -41,9 +39,7 @@ class TestSetupDelegation:
         setup = tmp_path / "PasteAsSymlinkWin-setup.exe"
         setup.write_text("", encoding="utf-8")
         monkeypatch.setattr(mainmod, "_find_setup_exe", lambda d: str(setup))
-        monkeypatch.setattr(
-            mainmod.subprocess, "Popen", lambda cmd: captured.append(cmd)
-        )
+        monkeypatch.setattr(mainmod.subprocess, "Popen", lambda cmd: captured.append(cmd))
         captured = []
         assert mainmod._launch_setup(["/uninstall", "/nogui"]) is True
         assert captured == [[str(setup), "/uninstall", "/nogui"]]
@@ -52,9 +48,7 @@ class TestSetupDelegation:
         setup = tmp_path / "PasteAsSymlinkWin-setup.exe"
         setup.write_text("", encoding="utf-8")
         monkeypatch.setattr(mainmod, "_find_setup_exe", lambda d: str(setup))
-        monkeypatch.setattr(
-            mainmod.subprocess, "Popen", lambda cmd: captured.append(cmd)
-        )
+        monkeypatch.setattr(mainmod.subprocess, "Popen", lambda cmd: captured.append(cmd))
         captured = []
         assert mainmod._launch_setup([]) is True
         assert captured == [[str(setup)]]
@@ -64,9 +58,7 @@ class TestSetupDelegation:
         assert mainmod._launch_setup([]) is False
         assert "not found" in capsys.readouterr().out
 
-    def test_find_setup_exe_prefers_install_dir(
-        self, monkeypatch, tmp_path
-    ):
+    def test_find_setup_exe_prefers_install_dir(self, monkeypatch, tmp_path):
         install_dir = tmp_path / "inst"
         install_dir.mkdir()
         setup = install_dir / "PasteAsSymlinkWin-setup.exe"
@@ -90,9 +82,7 @@ class TestConfigFlags:
         conf = tmp_path / "PasteAsSymlinkWin.conf"
         conf.write_text("[settings]\n", encoding="utf-8")
         launched = []
-        monkeypatch.setattr(
-            mainmod, "_launch_setup", lambda args: launched.append(args) or True
-        )
+        monkeypatch.setattr(mainmod, "_launch_setup", lambda args: launched.append(args) or True)
         return conf, launched
 
     def test_resetconfig_deletes_and_stops(self, monkeypatch, tmp_path, capsys):
@@ -110,9 +100,7 @@ class TestConfigFlags:
         assert not conf.exists()
         assert launched == [[]]
 
-    def test_single_letter_aliases_resetconfig_and_reconfigure(
-        self, monkeypatch, tmp_path, capsys
-    ):
+    def test_single_letter_aliases_resetconfig_and_reconfigure(self, monkeypatch, tmp_path, capsys):
         """/x and /y behave exactly like /resetconfig and /reconfigure."""
         conf, launched = self._prep(monkeypatch, tmp_path)
         monkeypatch.setattr(sys, "argv", ["PasteAsSymlinkWin", "/x"])
@@ -152,16 +140,10 @@ class TestInstallRelay:
     def _run(monkeypatch, tmp_path, argv, args_file=None):
         TestPortableMode._isolate(monkeypatch, tmp_path)
         monkeypatch.setattr(sys, "argv", ["PasteAsSymlinkWin", *argv])
-        monkeypatch.setattr(
-            mainmod.task_scheduler, "read_args_file", lambda b: args_file or []
-        )
-        monkeypatch.setattr(
-            mainmod.task_scheduler, "delete_args_file", lambda b: None
-        )
+        monkeypatch.setattr(mainmod.task_scheduler, "read_args_file", lambda b: args_file or [])
+        monkeypatch.setattr(mainmod.task_scheduler, "delete_args_file", lambda b: None)
         launched = []
-        monkeypatch.setattr(
-            mainmod, "_launch_setup", lambda args: launched.append(args) or True
-        )
+        monkeypatch.setattr(mainmod, "_launch_setup", lambda args: launched.append(args) or True)
         assert mainmod._main_impl() == 0
         return launched
 
@@ -181,7 +163,9 @@ class TestInstallRelay:
 
     def test_relay_strips_tool_plumbing(self, monkeypatch, tmp_path):
         launched = self._run(
-            monkeypatch, tmp_path, ["/i", "/writeback", "54321", "/restart"],
+            monkeypatch,
+            tmp_path,
+            ["/i", "/writeback", "54321", "/restart"],
             args_file=["/probe:C:\\dest\\.probe"],
         )
         assert launched == [[]]
@@ -189,7 +173,9 @@ class TestInstallRelay:
     def test_relay_forwards_relayed_task_args(self, monkeypatch, tmp_path):
         """An elevated child relaying /i args forwards them to the setup."""
         launched = self._run(
-            monkeypatch, tmp_path, ["/taskwriteback", "54321"],
+            monkeypatch,
+            tmp_path,
+            ["/taskwriteback", "54321"],
             args_file=["/i", "/u", "/n"],
         )
         # /u after /i wins the parse and takes the uninstall delegation,
@@ -223,31 +209,29 @@ class TestExplicitOperationFlags:
             sys, "argv", ["PasteAsSymlinkWin", "/noclip", cli_flag, str(source), str(dest)]
         )
         monkeypatch.setattr(mainmod, "is_admin", lambda: True)
-        monkeypatch.setattr(mainmod, "remove_probe_files", lambda path: None)
         monkeypatch.setattr(mainmod.task_scheduler, "delete_args_file", lambda name: None)
         monkeypatch.setattr(
             mainmod,
             "process_links",
-            lambda *args, **kwargs: captured.update(
-                file=args[3], folder=args[4], allow_dialog=kwargs.get("allow_dialog"),
-                conflict_action=kwargs.get("conflict_action"),
-            ) or (1, 0),
+            lambda *args, **kwargs: (
+                captured.update(
+                    file=args[3],
+                    folder=args[4],
+                    allow_dialog=kwargs.get("allow_dialog"),
+                    conflict_action=kwargs.get("conflict_action"),
+                )
+                or (1, 0)
+            ),
         )
         return mainmod._main_impl(), captured
 
-    def test_directory_symlink_flag_overrides_junction_default(
-        self, monkeypatch, tmp_path
-    ):
-        code, captured = self._run(
-            monkeypatch, tmp_path, "/f", "/j", "/d", source_is_dir=True
-        )
+    def test_directory_symlink_flag_overrides_junction_default(self, monkeypatch, tmp_path):
+        code, captured = self._run(monkeypatch, tmp_path, "/f", "/j", "/d", source_is_dir=True)
         assert code == 0
         assert captured["folder"] == "/d"
 
     def test_file_symlink_flag_overrides_hardlink_default(self, monkeypatch, tmp_path):
-        code, captured = self._run(
-            monkeypatch, tmp_path, "/h", "/j", "/f", source_is_dir=False
-        )
+        code, captured = self._run(monkeypatch, tmp_path, "/h", "/j", "/f", source_is_dir=False)
         assert code == 0
         assert captured["file"] == ""
 
@@ -283,12 +267,16 @@ class TestClipboardElevation:
         dest = tmp_path / "destination"
         dest.mkdir()
 
-        args = self._run(
-            monkeypatch, tmp_path, ["/f", "/j", "/gui", str(dest)], [str(source)]
-        )
+        args = self._run(monkeypatch, tmp_path, ["/f", "/j", "/gui", str(dest)], [str(source)])
 
         assert args == [
-            "/f", "/j", "/gui", "/n", str(source), str(dest), f"/probe:{tmp_path / 'probe'}",
+            "/f",
+            "/j",
+            "/gui",
+            "/n",
+            str(source),
+            str(dest),
+            f"/probe:{tmp_path / 'probe'}",
         ]
 
     def test_force_clip_includes_both_explicit_and_copied_files(self, monkeypatch, tmp_path):
@@ -304,7 +292,12 @@ class TestClipboardElevation:
         )
 
         assert args == [
-            "/f", "/n", str(explicit), str(copied), str(dest), f"/probe:{tmp_path / 'probe'}",
+            "/f",
+            "/n",
+            str(explicit),
+            str(copied),
+            str(dest),
+            f"/probe:{tmp_path / 'probe'}",
         ]
 
 
@@ -321,9 +314,7 @@ class TestConflictHandoff:
         dest = tmp_path / "destination"
         dest.mkdir()
         (dest / "dupe.txt").write_text("existing", encoding="utf-8")
-        monkeypatch.setattr(
-            sys, "argv", ["PasteAsSymlinkWin", "/f", "/j", "/gui", str(dest)]
-        )
+        monkeypatch.setattr(sys, "argv", ["PasteAsSymlinkWin", "/f", "/j", "/gui", str(dest)])
         monkeypatch.setattr(mainmod, "get_clipboard_paths", lambda: [str(source)])
         monkeypatch.setattr(mainmod, "is_admin", lambda: False)
         monkeypatch.setattr(mainmod, "create_write_probe", lambda d: str(tmp_path / "probe"))
@@ -339,9 +330,7 @@ class TestConflictHandoff:
         monkeypatch.setattr(mainmod, "elevate", fake_elevate)
         return dest, captured
 
-    def test_parent_resolves_conflict_dialog_and_forwards_choice(
-        self, monkeypatch, tmp_path
-    ):
+    def test_parent_resolves_conflict_dialog_and_forwards_choice(self, monkeypatch, tmp_path):
         dest, captured = self._setup(monkeypatch, tmp_path)
         asked = []
 
@@ -357,29 +346,64 @@ class TestConflictHandoff:
         assert asked == [(str(tmp_path / "dupe.txt"), str(dest / "dupe.txt"), False)]
         assert f"/conflict:rename|{dest / 'dupe.txt'}" in captured
 
-    def test_parent_without_gui_never_opens_conflict_dialog(
-        self, monkeypatch, tmp_path
-    ):
+    def test_parent_strips_user_supplied_probe_before_elevation(self, monkeypatch, tmp_path):
+        """Only the probe created by this invocation is relayed to the child."""
         dest, captured = self._setup(monkeypatch, tmp_path)
+        forged = dest / ".PasteAsSymlinkWin_probe_1234_forged.tmp"
         monkeypatch.setattr(
-            sys, "argv", ["PasteAsSymlinkWin", "/f", "/j", str(dest)]
+            sys,
+            "argv",
+            ["PasteAsSymlinkWin", "/f", "/j", "/gui", str(dest), f"/probe:{forged}"],
         )
-        opened = []
-        monkeypatch.setattr(mainmod, "ConflictDialog", lambda items: opened.append(items))
+
+        class FakeDialog:
+            def __init__(self, items):
+                self.results = {str(dest / "dupe.txt"): "rename"}
+
+        monkeypatch.setattr(mainmod, "ConflictDialog", FakeDialog)
         with pytest.raises(SystemExit):
             mainmod._main_impl()
 
-        assert opened == []
-        assert not any(a.startswith("/conflict:") for a in captured)
+        assert f"/probe:{forged}" not in captured
+        assert f"/probe:{tmp_path / 'probe'}" in captured
 
-    def test_terminal_run_resolves_conflict_menu_before_uac(
-        self, monkeypatch, tmp_path
-    ):
+    def test_parent_without_gui_never_opens_conflict_dialog(self, monkeypatch, tmp_path):
+        dest, captured = self._setup(monkeypatch, tmp_path)
+        monkeypatch.setattr(sys, "argv", ["PasteAsSymlinkWin", "/f", "/j", str(dest)])
+        opened = []
+        monkeypatch.setattr(mainmod, "ConflictDialog", lambda items: opened.append(items))
+        assert mainmod._main_impl() == 1
+
+        assert opened == []
+        assert captured == []
+
+    def test_parent_forwards_choice_when_dialog_pops_answered_items(self, monkeypatch, tmp_path):
+        """The choice must survive even when the dialog mutates the list.
+
+        The real ConflictDialog popped answered items from the caller's
+        list; the parent then iterated an empty list and forwarded no
+        /conflict args, so the elevated child asked a second time.
+        """
+        dest, captured = self._setup(monkeypatch, tmp_path)
+        asked = []
+
+        class PoppingDialog:
+            def __init__(self, items):
+                asked.extend(items)
+                self.results = {str(dest / "dupe.txt"): "rename"}
+                items.clear()  # what ConflictDialog._choose used to do
+
+        monkeypatch.setattr(mainmod, "ConflictDialog", PoppingDialog)
+        with pytest.raises(SystemExit):
+            mainmod._main_impl()
+
+        assert asked == [(str(tmp_path / "dupe.txt"), str(dest / "dupe.txt"), False)]
+        assert f"/conflict:rename|{dest / 'dupe.txt'}" in captured
+
+    def test_terminal_run_resolves_conflict_menu_before_uac(self, monkeypatch, tmp_path):
         """A CLI terminal run asks in the terminal, then elevates with the choice."""
         dest, captured = self._setup(monkeypatch, tmp_path)
-        monkeypatch.setattr(
-            sys, "argv", ["PasteAsSymlinkWin", "/f", "/j", str(dest)]
-        )
+        monkeypatch.setattr(sys, "argv", ["PasteAsSymlinkWin", "/f", "/j", str(dest)])
         monkeypatch.setattr(mainmod, "is_admin", lambda: False)
         monkeypatch.setattr(
             mainmod, "create_write_probe", lambda d: None
@@ -389,8 +413,7 @@ class TestConflictHandoff:
         monkeypatch.setattr(
             mainmod,
             "_terminal_menu",
-            lambda items: asked.extend(items)
-            or {str(dest / "dupe.txt"): "overwrite"},
+            lambda items: asked.extend(items) or {str(dest / "dupe.txt"): "overwrite"},
         )
         forced_uac = []
         monkeypatch.setattr(
@@ -404,30 +427,217 @@ class TestConflictHandoff:
         assert asked == [(str(tmp_path / "dupe.txt"), str(dest / "dupe.txt"), False)]
         assert f"/conflict:overwrite|{dest / 'dupe.txt'}" in forced_uac
 
-    def test_preselected_conflict_action_never_asks_in_terminal(
-        self, monkeypatch, tmp_path
-    ):
+    def test_preselected_conflict_action_never_asks_in_terminal(self, monkeypatch, tmp_path):
         """/o /r /s are automation flags: the run never asks anywhere."""
         dest, captured = self._setup(monkeypatch, tmp_path)
-        monkeypatch.setattr(
-            sys, "argv", ["PasteAsSymlinkWin", "/f", "/j", "/s", str(dest)]
-        )
+        monkeypatch.setattr(sys, "argv", ["PasteAsSymlinkWin", "/f", "/j", "/s", str(dest)])
         monkeypatch.setattr(mainmod, "is_admin", lambda: False)
+        monkeypatch.setattr(mainmod, "create_write_probe", lambda _dest: None)
         monkeypatch.setattr(mainmod, "_interactive_terminal", lambda: True)
         asked = []
         monkeypatch.setattr(mainmod, "_terminal_menu", lambda items: asked.append(items))
         opened = []
         monkeypatch.setattr(mainmod, "ConflictDialog", lambda items: opened.append(items))
+        uac_args = []
+        monkeypatch.setattr(
+            mainmod,
+            "elevate_force_uac",
+            lambda _b, args: uac_args.extend(args),
+        )
+        assert mainmod._main_impl() == 1
+
+        assert asked == [] and opened == []
+        assert captured == []
+        assert uac_args == []
+
+    def test_overwrite_without_delete_access_forces_uac_instead_of_task(
+        self, monkeypatch, tmp_path
+    ):
+        dest, task_args = self._setup(monkeypatch, tmp_path)
+        monkeypatch.setattr(sys, "argv", ["PasteAsSymlinkWin", "/f", "/j", "/o", str(dest)])
+        monkeypatch.setattr(mainmod, "check_delete_access", lambda _path: False)
+        uac_args = []
+
+        def fake_uac(_basename, args):
+            uac_args.extend(args)
+            raise SystemExit(0)
+
+        monkeypatch.setattr(mainmod, "elevate_force_uac", fake_uac)
         with pytest.raises(SystemExit):
             mainmod._main_impl()
 
-        assert asked == [] and opened == []
-        assert "/s" in captured
-        assert not any(a.startswith("/conflict:") for a in captured)
+        assert task_args == []
+        assert "/o" in uac_args
+        assert f"/probe:{tmp_path / 'probe'}" in uac_args
 
-    def test_child_applies_forwarded_conflict_resolutions(
+    def test_overwrite_with_delete_access_keeps_configured_task_path(self, monkeypatch, tmp_path):
+        dest, task_args = self._setup(monkeypatch, tmp_path)
+        monkeypatch.setattr(sys, "argv", ["PasteAsSymlinkWin", "/f", "/j", "/o", str(dest)])
+        checked = []
+        monkeypatch.setattr(
+            mainmod, "check_delete_access", lambda path: checked.append(path) or True
+        )
+        uac_args = []
+        monkeypatch.setattr(
+            mainmod,
+            "elevate_force_uac",
+            lambda _b, args: uac_args.extend(args),
+        )
+
+        with pytest.raises(SystemExit):
+            mainmod._main_impl()
+
+        assert checked == [str(dest / "dupe.txt")]
+        assert uac_args == []
+        assert "/o" in task_args
+        assert f"/probe:{tmp_path / 'probe'}" in task_args
+
+    def test_overwrite_acl_denial_forces_uac_without_admin_operation(self, monkeypatch, tmp_path):
+        dest, task_args = self._setup(monkeypatch, tmp_path)
+        config = mainmod.Config(str(tmp_path), mainmod.BASENAME)
+        config.load()
+        config.admin_file_opts = ""
+        config.save()
+        monkeypatch.setattr(sys, "argv", ["PasteAsSymlinkWin", "/f", "/j", "/o", str(dest)])
+        monkeypatch.setattr(mainmod, "check_delete_access", lambda _path: False)
+        uac_args = []
+
+        def fake_uac(_basename, args):
+            uac_args.extend(args)
+            raise SystemExit(0)
+
+        monkeypatch.setattr(mainmod, "elevate_force_uac", fake_uac)
+        with pytest.raises(SystemExit):
+            mainmod._main_impl()
+
+        assert task_args == []
+        assert "/o" in uac_args
+
+    def test_rename_does_not_check_delete_access_or_force_uac(self, monkeypatch, tmp_path):
+        dest, task_args = self._setup(monkeypatch, tmp_path)
+        config = mainmod.Config(str(tmp_path), mainmod.BASENAME)
+        config.load()
+        config.admin_file_opts = ""
+        config.save()
+        monkeypatch.setattr(sys, "argv", ["PasteAsSymlinkWin", "/f", "/j", "/r", str(dest)])
+
+        def unexpected_delete_check(_path):
+            raise AssertionError("rename must not check delete permission")
+
+        monkeypatch.setattr(mainmod, "check_delete_access", unexpected_delete_check)
+        processed = {}
+        monkeypatch.setattr(
+            mainmod,
+            "process_links",
+            lambda *args, **kwargs: (
+                processed.update(conflict_action=kwargs.get("conflict_action")) or (1, 0)
+            ),
+        )
+
+        assert mainmod._main_impl() == 0
+        assert task_args == []
+        assert processed["conflict_action"] == "rename"
+
+    def test_network_destination_forces_uac_instead_of_task(self, monkeypatch, tmp_path):
+        """S4U tokens carry no network credentials; a share destination
+        must use UAC, whose consent token keeps the user's share access."""
+        dest, task_args = self._setup(monkeypatch, tmp_path)
+        monkeypatch.setattr(mainmod, "is_network_path", lambda path: path == str(dest))
+
+        class FakeDialog:
+            def __init__(self, items):
+                self.results = {str(dest / "dupe.txt"): "rename"}
+
+        monkeypatch.setattr(mainmod, "ConflictDialog", FakeDialog)
+        uac_args = []
+
+        def fake_uac(_basename, args):
+            uac_args.extend(args)
+            raise SystemExit(0)
+
+        monkeypatch.setattr(mainmod, "elevate_force_uac", fake_uac)
+        with pytest.raises(SystemExit):
+            mainmod._main_impl()
+
+        assert task_args == []
+        assert f"/probe:{tmp_path / 'probe'}" in uac_args
+        assert any(a.startswith("/conflict:rename|") for a in uac_args)
+
+    def test_network_source_forces_uac_instead_of_task(self, monkeypatch, tmp_path):
+        """The child re-resolves and classifies sources, which touches a
+        network share - so a share source also needs the UAC token."""
+        dest, task_args = self._setup(monkeypatch, tmp_path)
+        source = str(tmp_path / "dupe.txt")
+        monkeypatch.setattr(mainmod, "is_network_path", lambda path: path == source)
+
+        class FakeDialog:
+            def __init__(self, items):
+                self.results = {str(dest / "dupe.txt"): "rename"}
+
+        monkeypatch.setattr(mainmod, "ConflictDialog", FakeDialog)
+        uac_args = []
+
+        def fake_uac(_basename, args):
+            uac_args.extend(args)
+            raise SystemExit(0)
+
+        monkeypatch.setattr(mainmod, "elevate_force_uac", fake_uac)
+        with pytest.raises(SystemExit):
+            mainmod._main_impl()
+
+        assert task_args == []
+        assert f"/probe:{tmp_path / 'probe'}" in uac_args
+
+    def test_network_source_never_elevates_via_task_even_without_conflicts(
         self, monkeypatch, tmp_path
     ):
+        """No conflict dialog involved: the network gate must still apply."""
+        dest, task_args = self._setup(monkeypatch, tmp_path)
+        source = str(tmp_path / "dupe.txt")
+        (dest / "dupe.txt").unlink()
+        monkeypatch.setattr(mainmod, "is_network_path", lambda path: path == source)
+        uac_args = []
+
+        def fake_uac(_basename, args):
+            uac_args.extend(args)
+            raise SystemExit(0)
+
+        monkeypatch.setattr(mainmod, "elevate_force_uac", fake_uac)
+        with pytest.raises(SystemExit):
+            mainmod._main_impl()
+
+        assert task_args == []
+        assert f"/probe:{tmp_path / 'probe'}" in uac_args
+
+    def test_forwarded_conflict_destinations_use_unc_form(self, monkeypatch, tmp_path):
+        """The child resolves conflicts against the UNC destination, so a
+        mapped-drive choice forwarded under its drive-letter form would
+        not match and would be ignored (re-prompt or skip)."""
+        dest, captured = self._setup(monkeypatch, tmp_path)
+
+        def fake_unc(path):
+            path = str(path)
+            if path.startswith(str(tmp_path)):
+                return r"\\unc\share" + path[2:]
+            return path
+
+        monkeypatch.setattr(mainmod, "to_unc_path", fake_unc)
+
+        class FakeDialog:
+            def __init__(self, items):
+                self.results = {str(dest / "dupe.txt"): "rename"}
+
+        monkeypatch.setattr(mainmod, "ConflictDialog", FakeDialog)
+        with pytest.raises(SystemExit):
+            mainmod._main_impl()
+
+        unc_dest = r"\\unc\share" + str(dest)[2:]
+        unc_conflict = r"\\unc\share" + str(dest / "dupe.txt")[2:]
+        assert unc_dest in captured
+        assert f"/conflict:rename|{unc_conflict}" in captured
+        assert not any(a.startswith("/conflict:") and str(dest) in a for a in captured)
+
+    def test_child_applies_forwarded_conflict_resolutions(self, monkeypatch, tmp_path):
         source = tmp_path / "dupe.txt"
         source.write_text("new", encoding="utf-8")
         dest = tmp_path / "destination"
@@ -440,7 +650,11 @@ class TestConflictHandoff:
         monkeypatch.setattr(
             sys,
             "argv",
-            ["PasteAsSymlinkWin", f"/conflict:rename|{dest / 'dupe.txt'}"],
+            [
+                "PasteAsSymlinkWin",
+                "/restart",
+                f"/conflict:overwrite|{dest / 'dupe.txt'}",
+            ],
         )
         monkeypatch.setattr(
             mainmod.task_scheduler,
@@ -449,20 +663,35 @@ class TestConflictHandoff:
         )
         monkeypatch.setattr(mainmod, "is_admin", lambda: True)
         monkeypatch.setattr(mainmod, "verify_write_probe", lambda d, p: True)
-        monkeypatch.setattr(mainmod, "remove_probe_files", lambda p: None)
+        monkeypatch.setattr(
+            mainmod,
+            "check_delete_access",
+            lambda _path: (_ for _ in ()).throw(
+                AssertionError("an elevated child must not request elevation again")
+            ),
+        )
+        monkeypatch.setattr(
+            mainmod,
+            "elevate_force_uac",
+            lambda *_args: (_ for _ in ()).throw(
+                AssertionError("an elevated child must not request UAC again")
+            ),
+        )
         monkeypatch.setattr(mainmod.task_scheduler, "delete_args_file", lambda n: None)
         monkeypatch.setattr(mainmod, "get_clipboard_paths", lambda: [])
         captured = {}
         monkeypatch.setattr(
             mainmod,
             "process_links",
-            lambda *a, **k: captured.update(
-                resolutions=k.get("resolutions"), allow_dialog=k.get("allow_dialog")
-            )
-            or (1, 0),
+            lambda *a, **k: (
+                captured.update(
+                    resolutions=k.get("resolutions"), allow_dialog=k.get("allow_dialog")
+                )
+                or (1, 0)
+            ),
         )
         assert mainmod._main_impl() == 0
-        assert captured["resolutions"] == {str(dest / "dupe.txt"): "rename"}
+        assert captured["resolutions"] == {str(dest / "dupe.txt"): "overwrite"}
         assert captured["allow_dialog"] is False
 
 
@@ -480,6 +709,33 @@ class TestTaskChildDialogs:
         mainmod._show_error("No sources", "Clipboard is empty.")
         assert "No sources" in capsys.readouterr().out
 
+    def test_orphaned_task_child_exits_without_dialog(self, monkeypatch, capsys):
+        """A task child whose parent vanished must exit quietly, never act.
+
+        The parent already started a UAC fallback, and the orphan has no
+        arguments; running on would pop a spurious error dialog.
+        """
+        import socket as socket_module
+
+        probe = socket_module.socket()
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+        probe.close()
+
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            ["PasteAsSymlinkWin", mainmod.writeback.TASK_FLAG, str(port)],
+        )
+        monkeypatch.setattr(mainmod.writeback, "_invalid_task_invocation", False)
+        monkeypatch.setattr(mainmod.writeback, "_orphaned_task_child", False)
+        executed = []
+        monkeypatch.setattr(mainmod, "_main_impl", lambda: executed.append(1) or 0)
+
+        assert mainmod.main() == 0
+        assert executed == []
+        assert mainmod.writeback.orphaned_task_child() is True
+
 
 class TestProbeCleanup:
     """Probes must never stay behind, even on refused elevations."""
@@ -491,7 +747,9 @@ class TestProbeCleanup:
         monkeypatch.setattr(mainmod.task_scheduler, "delete_args_file", lambda b: None)
         monkeypatch.setattr(mainmod, "is_admin", lambda: True)
 
-    def test_elevated_verify_failure_removes_all_probes(self, monkeypatch, tmp_path):
+    def test_elevated_verify_failure_preserves_unverified_probe_and_live_siblings(
+        self, monkeypatch, tmp_path
+    ):
         from src.symlink_ops import create_write_probe
 
         dest = tmp_path / "dest"
@@ -501,11 +759,17 @@ class TestProbeCleanup:
         # Probe from the parent process, tampered with so verification fails.
         probe = create_write_probe(str(dest))
         assert probe is not None
+        import ctypes
+
+        ctypes.windll.kernel32.SetFileAttributesW(probe, 0)
         with open(probe, "w", encoding="utf-8") as f:
             f.write("tampered")
-        # Stale probe from an earlier crashed run.
-        stale = create_write_probe(str(dest))
-        assert stale is not None
+        # A concurrent run's fresh probe (dialog still open) - the elevated
+        # child must not delete another invocation's live proof. An
+        # unverified forwarded probe is not deleted either; the next
+        # unprivileged probe sweep handles it once its creator exits.
+        sibling = create_write_probe(str(dest))
+        assert sibling is not None
 
         errors = []
         monkeypatch.setattr(mainmod, "_show_error", lambda t, m: errors.append(t))
@@ -514,12 +778,34 @@ class TestProbeCleanup:
         mainmod._main_impl()
 
         assert errors == ["Access denied"]
-        assert not os.path.exists(probe)
-        assert not os.path.exists(stale)
+        assert os.path.exists(probe)
+        assert os.path.exists(sibling)
 
-    def test_elevated_verified_probe_continues_without_leftovers(
-        self, monkeypatch, tmp_path
-    ):
+    def test_forged_probe_shaped_argument_is_never_deleted(self, monkeypatch, tmp_path):
+        """A /probe: argument pointing at an arbitrary file must not make
+        the elevated child delete it, even when it has a probe-looking
+        name inside the destination."""
+        import os
+
+        from src.symlink_ops import PROBE_PREFIX, PROBE_SUFFIX
+
+        dest = tmp_path / "dest"
+        dest.mkdir()
+        src = tmp_path / "src"
+        src.mkdir()
+        sentinel = dest / f"{PROBE_PREFIX}{os.getpid()}_forged{PROBE_SUFFIX}"
+        sentinel.write_text("not the expected token", encoding="utf-8")
+
+        errors = []
+        monkeypatch.setattr(mainmod, "_show_error", lambda t, m: errors.append(t))
+        self._isolate(monkeypatch, tmp_path, [str(src), str(dest), f"/probe:{sentinel}"])
+        monkeypatch.setattr(sys, "argv", ["PasteAsSymlinkWin"])
+        assert mainmod._main_impl() == 1
+
+        assert errors == ["Access denied"]
+        assert sentinel.read_text(encoding="utf-8") == "not the expected token"
+
+    def test_elevated_verified_probe_continues_without_leftovers(self, monkeypatch, tmp_path):
         from src.symlink_ops import create_write_probe
 
         dest = tmp_path / "dest"
