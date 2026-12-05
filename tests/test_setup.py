@@ -615,7 +615,10 @@ class TestUninstallFlow:
         assert "ctx" in kinds and "selfdel" in kinds
         assert ("task", "PasteAsSymlinkWin") in calls
         assert ("task", "mklinktool") in calls
-        assert calls.count(("entry", True)) == 1 and calls.count(("entry", False)) == 1
+        # Only this scope's entry is removed; a machine install's entry
+        # must survive a per-user uninstall.
+        assert calls.count(("entry", False)) == 1
+        assert not any(c == ("entry", True) for c in calls)
         assert "Uninstallation complete!" in capsys.readouterr().out
 
     def test_config_delete_failure_does_not_abort(self, monkeypatch, tmp_path, capsys):

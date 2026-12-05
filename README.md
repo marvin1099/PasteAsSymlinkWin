@@ -177,6 +177,9 @@ The build produces `dist\PasteAsSymlinkWin\` and
 The installer stores `PasteAsSymlinkWin.conf` in the `app` subfolder of the
 install directory; the install root holds only `PasteAsSymlinkWin.exe` (and its
 `_internal` payload folder), so the PATH entry surfaces just the tool.
+A per-user install registers its Apps & Features entry as
+**PasteAsSymlinkWin (user)**, so it stays cleanly separated from a later
+all-users install (**PasteAsSymlinkWin**) — both can coexist side by side.
 Use **Settings → Apps → PasteAsSymlinkWin → Modify** to reopen the configuration
 wizard (it also serves as repair/reconfigure), or **Uninstall** to remove it.
 From the command line, run `PasteAsSymlinkWin-setup.exe /u` (`/uninstall`).

@@ -616,8 +616,9 @@ def _do_install(basename: str, cfg: dict) -> bool:
         add_to_path(install_dir, all_users=all_users)
 
     if basename != LEGACY_BASENAME:
-        remove_uninstall_entry(all_users=False)
-        remove_uninstall_entry(all_users=True)
+        # Remove only this scope's entry; the other scope (machine or
+        # per-user) may belong to a different, still-valid installation.
+        remove_uninstall_entry(all_users=all_users)
     add_uninstall_entry(install_dir, script_dest, all_users=all_users, command=cmd_prefix)
     if basename != LEGACY_BASENAME:
         _remove_legacy_files(install_dir)
@@ -905,8 +906,9 @@ def run_uninstaller(
     remove_from_path(install_dir, all_users=False)
     remove_from_path(install_dir, all_users=True)
 
-    remove_uninstall_entry(all_users=False)
-    remove_uninstall_entry(all_users=True)
+    # Remove this install's own scope entry; the other scope (if present)
+    # belongs to a separate installation and must survive.
+    remove_uninstall_entry(all_users=config.all_users)
 
     try:
         config.delete()
