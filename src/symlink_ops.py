@@ -419,14 +419,19 @@ def _terminal_menu(items: list[tuple[str, str, bool]]) -> dict[str, str]:
 
     Only called with a real interactive console on both ends (see
     ``_interactive_terminal``). Per item the user picks overwrite, rename
-    or skip; ``a`` applies skip to all remaining items. EOF or Ctrl+C
-    resolves everything remaining as skip so the run can never block.
+    or skip; ``a`` applies skip to all remaining items, ``n`` applies the
+    (-N) rename to them. EOF or Ctrl+C resolves everything remaining as
+    skip so the run can never block.
     """
     resolutions: dict[str, str] = {}
     skip_rest = False
+    rename_rest = False
     for _src, dst, is_dir in items:
         if skip_rest:
             resolutions[dst] = ConflictDialog.SKIP
+            continue
+        if rename_rest:
+            resolutions[dst] = ConflictDialog.RENAME
             continue
         kind = "folder" if is_dir else "file"
         while True:
@@ -434,7 +439,7 @@ def _terminal_menu(items: list[tuple[str, str, bool]]) -> dict[str, str]:
                 answer = input(
                     f"[{kind}] {os.path.basename(dst)} already exists at the"
                     " destination - [o]verwrite, [r]ename, [s]kip,"
-                    " [a] skip all? "
+                    " [a] skip all, [n] rename all? "
                 ).strip().lower()
             except (EOFError, KeyboardInterrupt):
                 print()
@@ -444,6 +449,10 @@ def _terminal_menu(items: list[tuple[str, str, bool]]) -> dict[str, str]:
             if answer == "a":
                 skip_rest = True
                 resolutions[dst] = ConflictDialog.SKIP
+                break
+            if answer == "n":
+                rename_rest = True
+                resolutions[dst] = ConflictDialog.RENAME
                 break
             action = _TERMINAL_ACTIONS.get(answer)
             if action is not None:

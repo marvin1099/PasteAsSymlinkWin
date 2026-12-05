@@ -185,6 +185,39 @@ def test_terminal_menu_skip_all_and_eof(monkeypatch):
     }
 
 
+def test_terminal_menu_rename_all(monkeypatch):
+    answers = iter(["n"])
+    monkeypatch.setattr(
+        "builtins.input", lambda prompt="": next(answers)
+    )
+    items = [
+        ("C:/src/a.txt", "C:/dest/a.txt", False),
+        ("C:/src/b", "C:/dest/b", True),
+    ]
+    assert symlink_ops._terminal_menu(items) == {
+        "C:/dest/a.txt": "rename",
+        "C:/dest/b": "rename",
+    }
+
+
+def test_terminal_menu_rename_all_after_single_choice(monkeypatch):
+    """A per-item choice can switch to rename-all partway through."""
+    answers = iter(["o", "n"])
+    monkeypatch.setattr(
+        "builtins.input", lambda prompt="": next(answers)
+    )
+    items = [
+        ("C:/src/a.txt", "C:/dest/a.txt", False),
+        ("C:/src/b.txt", "C:/dest/b.txt", False),
+        ("C:/src/c.txt", "C:/dest/c.txt", False),
+    ]
+    assert symlink_ops._terminal_menu(items) == {
+        "C:/dest/a.txt": "overwrite",
+        "C:/dest/b.txt": "rename",
+        "C:/dest/c.txt": "rename",
+    }
+
+
 def test_process_links_conflict_action_overwrite(tmp_path):
     """With a preselected conflict action the run never asks: the existing
     destination file is replaced."""
