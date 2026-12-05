@@ -35,6 +35,8 @@ from src.pathresolver import resolve_paths, to_unc_path
 from src.symlink_ops import (
     ConflictDialog,
     _conflict_dialog_answerable,
+    _interactive_terminal,
+    _terminal_menu,
     create_write_probe,
     find_conflicts,
     process_links,
@@ -332,17 +334,24 @@ def _main_impl() -> int:
                     to_unc_path(a) if not a.startswith("/") else a
                     for a in sys.argv[1:]
                 ]
+            # Conflict resolution must happen HERE: this process owns the
+            # terminal or desktop the user answers in, while an elevated
+            # child may run without either. GUI runs (/g) get the dialog,
+            # interactive terminal runs get the terminal menu; anything
+            # else keeps the documented skip behavior.
+            chosen: dict[str, str] | None = None
+            if parsed["gui"] or _interactive_terminal():
+                handoff = find_conflicts(file_paths, folder_paths, dest_dir)
+                if handoff:
+                    if parsed["gui"]:
+                        if _conflict_dialog_answerable():
+                            chosen = ConflictDialog(handoff).results
+                    elif _interactive_terminal():
+                        chosen = _terminal_menu(handoff)
+                if chosen:
+                    for conflict_dest, action in chosen.items():
+                        elevate_args.append(f"/conflict:{action}|{conflict_dest}")
             if probe is not None:
-                # The task child runs in another account's desktop session,
-                # where a conflict dialog can never be answered. Resolve
-                # conflicts here instead - this session can show the dialog -
-                # and hand the chosen actions to the child.
-                if parsed["gui"]:
-                    handoff = find_conflicts(file_paths, folder_paths, dest_dir)
-                    if handoff and _conflict_dialog_answerable():
-                        chosen = ConflictDialog(handoff).results
-                        for conflict_dest, action in chosen.items():
-                            elevate_args.append(f"/conflict:{action}|{conflict_dest}")
                 # Proven writable: silent task-scheduler elevation is safe.
                 elevate_args.append(f"/probe:{to_unc_path(probe)}")
                 elevate(BASENAME, elevate_args, allow_task=config.task)

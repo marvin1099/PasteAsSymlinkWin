@@ -372,6 +372,38 @@ class TestConflictHandoff:
         assert opened == []
         assert not any(a.startswith("/conflict:") for a in captured)
 
+    def test_terminal_run_resolves_conflict_menu_before_uac(
+        self, monkeypatch, tmp_path
+    ):
+        """A CLI terminal run asks in the terminal, then elevates with the choice."""
+        dest, captured = self._setup(monkeypatch, tmp_path)
+        monkeypatch.setattr(
+            sys, "argv", ["PasteAsSymlinkWin", "/f", "/j", str(dest)]
+        )
+        monkeypatch.setattr(mainmod, "is_admin", lambda: False)
+        monkeypatch.setattr(
+            mainmod, "create_write_probe", lambda d: None
+        )  # unwritable dest -> UAC path
+        monkeypatch.setattr(mainmod, "_interactive_terminal", lambda: True)
+        asked = []
+        monkeypatch.setattr(
+            mainmod,
+            "_terminal_menu",
+            lambda items: asked.extend(items)
+            or {str(dest / "dupe.txt"): "overwrite"},
+        )
+        forced_uac = []
+        monkeypatch.setattr(
+            mainmod,
+            "elevate_force_uac",
+            lambda _b, args: forced_uac.extend(args) or (_ for _ in ()).throw(SystemExit(0)),
+        )
+        with pytest.raises(SystemExit):
+            mainmod._main_impl()
+
+        assert asked == [(str(tmp_path / "dupe.txt"), str(dest / "dupe.txt"), False)]
+        assert f"/conflict:overwrite|{dest / 'dupe.txt'}" in forced_uac
+
     def test_child_applies_forwarded_conflict_resolutions(
         self, monkeypatch, tmp_path
     ):
