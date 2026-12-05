@@ -91,6 +91,7 @@ HELP_TEXT = """PasteAsSymlinkWin - Usage:
   With one path the clipboard supplies the sources (disable with /n).
   With 2+ paths the clipboard is ignored unless /c is set.
   Install, repair or uninstall: run PasteAsSymlinkWin-setup.exe (/? for help).
+  Per-user installs provide the tool as PasteAsSymlinkWinUser.
 
 Flags:
   /f  File symlink (default)   /h  File hard link

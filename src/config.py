@@ -12,6 +12,10 @@ APP_BASENAME = "PasteAsSymlinkWin"
 LEGACY_BASENAME = "mklinktool"
 
 APP_EXE_NAME = f"{APP_BASENAME}.exe"
+# User-scope installs rename the tool exe so both scopes can be selected
+# independently on the CLI: `PasteAsSymlinkWin` (machine) vs
+# `PasteAsSymlinkWinUser` (per-user), even when both dirs are on PATH.
+APP_USER_EXE_NAME = f"{APP_BASENAME}User.exe"
 CLI_SHIM_NAME = f"{APP_BASENAME}.bat"
 SETUP_EXE_NAME = "PasteAsSymlinkWin-setup.exe"  # standalone installer (install/repair/uninstall)
 # Subfolder (inside the install dir) holding everything except the tool

@@ -15,6 +15,7 @@ from src import task_scheduler
 from src.config import (
     APP_DIR_NAME,
     APP_EXE_NAME,
+    APP_USER_EXE_NAME,
     CLI_SHIM_NAME,
     HIDDEN_LAUNCHER_NAME,
     LEGACY_BASENAME,
@@ -546,8 +547,15 @@ def _do_install(basename: str, cfg: dict) -> bool:
         if payload is None:
             print("ERROR: installer payload missing - PasteAsSymlinkWin-setup.exe is broken.")
             sys.exit(1)
-        _copy_payload(install_dir, basename, payload)
-        script_dest = os.path.join(install_dir, APP_EXE_NAME)
+        _copy_payload(
+            install_dir,
+            basename,
+            payload,
+            exe_name=APP_USER_EXE_NAME if not all_users else APP_EXE_NAME,
+        )
+        script_dest = os.path.join(
+            install_dir, APP_USER_EXE_NAME if not all_users else APP_EXE_NAME
+        )
         task_command, task_args = script_dest, ""
         # Keep the setup executable inside the protected install tree so
         # uninstall/repair stay available after the download is gone;
@@ -751,18 +759,25 @@ def _payload_dir() -> str | None:
     return payload if os.path.isdir(payload) else None
 
 
-def _copy_payload(install_dir: str, basename: str, payload: str) -> None:
+def _copy_payload(
+    install_dir: str, basename: str, payload: str, exe_name: str = APP_EXE_NAME
+) -> None:
     """Copy the embedded tool bundle (exe + _internal) and refresh the shim.
 
     The exe lands in the install root (the only PATH-visible binary);
     the CLI shim goes into the app subfolder next to the other support
     files. In a frozen install shells resolve the exe directly anyway.
+    User-scope installs rename the exe so the machine and per-user tools
+    are separately addressable on the CLI.
     """
     src_n = os.path.normcase(os.path.normpath(payload))
     dst_n = os.path.normcase(os.path.normpath(install_dir))
     if src_n != dst_n:
         shutil.copytree(payload, install_dir, dirs_exist_ok=True)
-    _write_cli_shim(_app_dir(install_dir), os.path.join(install_dir, APP_EXE_NAME))
+    plain_exe = os.path.join(install_dir, APP_EXE_NAME)
+    if exe_name != APP_EXE_NAME:
+        os.replace(plain_exe, os.path.join(install_dir, exe_name))
+    _write_cli_shim(_app_dir(install_dir), os.path.join(install_dir, exe_name))
 
 
 def _installed_from_self(basename: str) -> str | None:
@@ -787,8 +802,9 @@ def _installed_from_self(basename: str) -> str | None:
         )
 
     def _exe_at(folder: str) -> bool:
-        return os.path.isfile(os.path.join(folder, APP_EXE_NAME)) or os.path.isfile(
-            os.path.join(folder, f"{LEGACY_BASENAME}.exe")
+        return any(
+            os.path.isfile(os.path.join(folder, name))
+            for name in (APP_EXE_NAME, APP_USER_EXE_NAME, f"{LEGACY_BASENAME}.exe")
         )
 
     for candidate in (parent, here):
@@ -895,7 +911,9 @@ def run_uninstaller(
 
     # Remove stale registrations too; older configs may say the task is
     # disabled even though an earlier install left it behind.
-    installed_exe = os.path.join(install_dir, APP_EXE_NAME)
+    installed_exe = os.path.join(install_dir, APP_USER_EXE_NAME)
+    if not os.path.isfile(installed_exe):
+        installed_exe = os.path.join(install_dir, APP_EXE_NAME)
     if not os.path.isfile(installed_exe):
         installed_exe = os.path.join(install_dir, f"{LEGACY_BASENAME}.exe")
     task_scheduler.delete_task(basename, installed_exe)
@@ -926,9 +944,10 @@ def run_uninstaller(
     # so every name is tried in both places.
     for name in (
         f"{basename}.ico",
+        APP_EXE_NAME,
+        APP_USER_EXE_NAME,
         CLI_SHIM_NAME,
         HIDDEN_LAUNCHER_NAME,
-        APP_EXE_NAME,
         SETUP_EXE_NAME,
         *LEGACY_INSTALL_FILES,
     ):

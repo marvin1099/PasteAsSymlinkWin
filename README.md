@@ -183,6 +183,9 @@ install directory; the install root holds only `PasteAsSymlinkWin.exe` (and its
 A per-user install registers its Apps & Features entry as
 **PasteAsSymlinkWin (user)**, so it stays cleanly separated from a later
 all-users install (**PasteAsSymlinkWin**) — both can coexist side by side.
+Per-user installs also name the CLI tool `PasteAsSymlinkWinUser.exe`, so
+`PasteAsSymlinkWin` and `PasteAsSymlinkWinUser` select the machine and
+per-user tools independently when both are on the PATH.
 Use **Settings → Apps → PasteAsSymlinkWin → Modify** to reopen the configuration
 wizard (it also serves as repair/reconfigure), or **Uninstall** to remove it.
 From the command line, run `PasteAsSymlinkWin-setup.exe /u` (`/uninstall`).

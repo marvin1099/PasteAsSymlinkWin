@@ -6,6 +6,7 @@ import sys
 import pytest
 
 from src import installer
+from src.config import APP_USER_EXE_NAME
 from src.setup_main import parse_setup_args
 
 
@@ -84,6 +85,24 @@ class TestAppSubfolderLayout:
         # Nothing executable besides the tool stays visible in the root.
         assert not (install / "app" / "PasteAsSymlinkWin-setup.exe").exists()
 
+    def test_copy_payload_renames_exe_for_user_scope(self, tmp_path):
+        payload = tmp_path / "payload"
+        (payload / "_internal").mkdir(parents=True)
+        (payload / "PasteAsSymlinkWin.exe").write_bytes(b"MZ")
+        install = tmp_path / "install"
+
+        installer._copy_payload(
+            str(install),
+            "PasteAsSymlinkWin",
+            str(payload),
+            exe_name=APP_USER_EXE_NAME,
+        )
+
+        assert (install / "PasteAsSymlinkWinUser.exe").is_file()
+        assert not (install / "PasteAsSymlinkWin.exe").exists()
+        shim = install / "app" / "PasteAsSymlinkWin.bat"
+        assert f'"{install / "PasteAsSymlinkWinUser.exe"}"' in shim.read_text(encoding="utf-8")
+
     def test_source_install_writes_conf_and_launcher_into_app(
         self, monkeypatch, tmp_path
     ):
@@ -122,6 +141,46 @@ class TestAppSubfolderLayout:
         # Source-run CLI shim stays reachable from the PATH root (no exe).
         assert (install / "PasteAsSymlinkWin.bat").is_file()
         assert not (install / "app" / "PasteAsSymlinkWin.bat").exists()
+
+    def test_frozen_user_install_renames_tool_exe(self, monkeypatch, tmp_path):
+        """User scope renames the exe; context menu targets the renamed exe."""
+        payload = tmp_path / "payload"
+        (payload / "_internal").mkdir(parents=True)
+        (payload / "PasteAsSymlinkWin.exe").write_bytes(b"MZ")
+        install = tmp_path / "install"
+        monkeypatch.setattr(sys, "frozen", True, raising=False)
+        monkeypatch.setattr(installer, "_payload_dir", lambda: str(payload))
+        monkeypatch.setattr(installer, "add_uninstall_entry", lambda *args, **kwargs: None)
+        monkeypatch.setattr(installer, "remove_uninstall_entry", lambda **kwargs: None)
+        monkeypatch.setattr(installer, "add_to_path", lambda *args, **kwargs: None)
+        monkeypatch.setattr(installer, "remove_context_menu", lambda *args, **kwargs: None)
+        monkeypatch.setattr(installer, "write_hidden_launcher", lambda path, cwd: path)
+        menu_calls = []
+        monkeypatch.setattr(
+            installer, "add_context_menu", lambda *args, **kwargs: menu_calls.append(args)
+        )
+        monkeypatch.setattr(installer.task_scheduler, "delete_task", lambda *args, **kwargs: None)
+
+        installer._do_install(
+            "PasteAsSymlinkWin",
+            {
+                "install_dir": str(install),
+                "all_users": False,
+                "use_task": False,
+                "admin_free": True,
+                "wildcard_loops": False,
+                "file_opts": "/f",
+                "folder_opts": "/j",
+                "admin_file_opts": "/f",
+                "admin_folder_opts": "/d",
+                "add_context": True,
+                "add_to_path": False,
+            },
+        )
+
+        assert (install / "PasteAsSymlinkWinUser.exe").is_file()
+        assert not (install / "PasteAsSymlinkWin.exe").exists()
+        assert menu_calls and menu_calls[0][0] == str(install / "PasteAsSymlinkWinUser.exe")
 
     def test_repair_migrates_flat_config_into_app(self, monkeypatch, tmp_path):
         """An old flat install keeps its settings and gains the app layout."""
