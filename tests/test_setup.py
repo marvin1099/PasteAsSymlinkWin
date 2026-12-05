@@ -103,9 +103,7 @@ class TestAppSubfolderLayout:
         shim = install / "app" / "PasteAsSymlinkWin.bat"
         assert f'"{install / "PasteAsSymlinkWinUser.exe"}"' in shim.read_text(encoding="utf-8")
 
-    def test_source_install_writes_conf_and_launcher_into_app(
-        self, monkeypatch, tmp_path
-    ):
+    def test_source_install_writes_conf_and_launcher_into_app(self, monkeypatch, tmp_path):
         source_dir = tmp_path / "source"
         source_dir.mkdir()
         (source_dir / "setup_main.py").write_text("", encoding="utf-8")
@@ -242,9 +240,7 @@ class TestSilentInstallConfigPreservation:
         monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
         monkeypatch.setenv("PROGRAMFILES", str(tmp_path / "pf"))
 
-    def test_existing_settings_survive_silent_upgrade(
-        self, monkeypatch, tmp_path, capsys
-    ):
+    def test_existing_settings_survive_silent_upgrade(self, monkeypatch, tmp_path, capsys):
         install_dir = tmp_path / "PasteAsSymlinkWin"
         self._write_config(install_dir, monkeypatch, tmp_path)
         monkeypatch.setattr(installer, "get_installed_location", lambda: None)
@@ -328,9 +324,7 @@ class TestSilentInstallConfigPreservation:
 
 
 class TestInstallRegistrationCleanup:
-    def test_disabled_features_remove_existing_registrations(
-        self, monkeypatch, tmp_path
-    ):
+    def test_disabled_features_remove_existing_registrations(self, monkeypatch, tmp_path):
         source_dir = tmp_path / "source"
         source_dir.mkdir()
         setup_script = source_dir / "setup_main.py"
@@ -375,9 +369,7 @@ class TestInstallRegistrationCleanup:
             ("delete", "PasteAsSymlinkWin"),
         ]
 
-    def test_task_registration_failure_disables_silent_elevation(
-        self, monkeypatch, tmp_path
-    ):
+    def test_task_registration_failure_disables_silent_elevation(self, monkeypatch, tmp_path):
         source_dir = tmp_path / "source"
         source_dir.mkdir()
         setup_script = source_dir / "setup_main.py"
@@ -396,9 +388,7 @@ class TestInstallRegistrationCleanup:
         monkeypatch.setattr(installer, "add_uninstall_entry", lambda *args, **kwargs: None)
         monkeypatch.setattr(installer, "remove_uninstall_entry", lambda **kwargs: None)
         monkeypatch.setattr(installer, "_remove_legacy_files", lambda *args: None)
-        monkeypatch.setattr(
-            installer.task_scheduler, "is_secure_task_target", lambda path: True
-        )
+        monkeypatch.setattr(installer.task_scheduler, "is_secure_task_target", lambda path: True)
         monkeypatch.setattr(installer.task_scheduler, "delete_task", lambda *args: False)
         monkeypatch.setattr(installer.task_scheduler, "create_task", lambda *args: False)
 
@@ -419,18 +409,14 @@ class TestInstallRegistrationCleanup:
             },
         )
 
-        config = installer.Config(
-            installer._app_dir(str(install_dir)), "PasteAsSymlinkWin"
-        )
+        config = installer.Config(installer._app_dir(str(install_dir)), "PasteAsSymlinkWin")
         assert config.load()
         assert task_ready is False
         assert config.task is False
 
 
 class TestRepair:
-    def test_repair_reuses_installed_location_and_settings(
-        self, monkeypatch, tmp_path, capsys
-    ):
+    def test_repair_reuses_installed_location_and_settings(self, monkeypatch, tmp_path, capsys):
         install_dir = tmp_path / "PasteAsSymlinkWin"
         install_dir.mkdir()
         (install_dir / "PasteAsSymlinkWin.conf").write_text(
@@ -447,9 +433,7 @@ class TestRepair:
         )
         monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
         monkeypatch.setenv("PROGRAMFILES", str(tmp_path / "pf"))
-        monkeypatch.setattr(
-            installer, "_existing_install", lambda basename: str(install_dir)
-        )
+        monkeypatch.setattr(installer, "_existing_install", lambda basename: str(install_dir))
         captured = {}
         monkeypatch.setattr(
             installer,
@@ -467,14 +451,10 @@ class TestRepair:
         out = capsys.readouterr().out
         assert "No installation found to repair" in out
 
-    def test_repair_rebuilds_config_when_conf_is_lost(
-        self, monkeypatch, tmp_path, capsys
-    ):
+    def test_repair_rebuilds_config_when_conf_is_lost(self, monkeypatch, tmp_path, capsys):
         install_dir = tmp_path / "PasteAsSymlinkWin"
         install_dir.mkdir()
-        monkeypatch.setattr(
-            installer, "_existing_install", lambda basename: str(install_dir)
-        )
+        monkeypatch.setattr(installer, "_existing_install", lambda basename: str(install_dir))
         monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
         monkeypatch.setenv("PROGRAMFILES", str(tmp_path / "pf"))
         captured = {}
@@ -515,32 +495,24 @@ class TestInstalledFromSelf:
         monkeypatch.setattr(sys, "executable", str(tmp_path / "python.exe"))
         assert installer._installed_from_self("PasteAsSymlinkWin") is None
 
-    def test_frozen_setup_in_app_subfolder_marks_parent_installation(
-        self, tmp_path, monkeypatch
-    ):
+    def test_frozen_setup_in_app_subfolder_marks_parent_installation(self, tmp_path, monkeypatch):
         install = tmp_path / "install"
         app = install / "app"
         app.mkdir(parents=True)
         (app / "PasteAsSymlinkWin.conf").write_text("[settings]\n", encoding="utf-8")
         (install / "PasteAsSymlinkWin.exe").write_bytes(b"MZ")
         monkeypatch.setattr(sys, "frozen", True, raising=False)
-        monkeypatch.setattr(
-            sys, "executable", str(app / "PasteAsSymlinkWin-setup.exe")
-        )
+        monkeypatch.setattr(sys, "executable", str(app / "PasteAsSymlinkWin-setup.exe"))
         assert installer._installed_from_self("PasteAsSymlinkWin") == str(install)
 
-    def test_frozen_setup_in_loose_app_folder_marks_parent(
-        self, tmp_path, monkeypatch
-    ):
+    def test_frozen_setup_in_loose_app_folder_marks_parent(self, tmp_path, monkeypatch):
         """Exe marker in the parent decides even without any conf file."""
         install = tmp_path / "install"
         app = install / "app"
         app.mkdir(parents=True)
         (install / "PasteAsSymlinkWin.exe").write_bytes(b"MZ")
         monkeypatch.setattr(sys, "frozen", True, raising=False)
-        monkeypatch.setattr(
-            sys, "executable", str(app / "PasteAsSymlinkWin-setup.exe")
-        )
+        monkeypatch.setattr(sys, "executable", str(app / "PasteAsSymlinkWin-setup.exe"))
         assert installer._installed_from_self("PasteAsSymlinkWin") == str(install)
 
     def test_frozen_setup_with_conf_marks_installation(self, tmp_path, monkeypatch):
@@ -551,15 +523,11 @@ class TestInstalledFromSelf:
 
     def test_frozen_setup_with_legacy_conf_marks_installation(self, tmp_path, monkeypatch):
         monkeypatch.setattr(sys, "frozen", True, raising=False)
-        monkeypatch.setattr(
-            sys, "executable", str(tmp_path / "PasteAsSymlinkWin-setup.exe")
-        )
+        monkeypatch.setattr(sys, "executable", str(tmp_path / "PasteAsSymlinkWin-setup.exe"))
         (tmp_path / "mklinktool.conf").write_text("[settings]\n", encoding="utf-8")
         assert installer._installed_from_self("PasteAsSymlinkWin") == str(tmp_path)
 
-    def test_frozen_setup_beside_tool_exe_marks_installation(
-        self, tmp_path, monkeypatch
-    ):
+    def test_frozen_setup_beside_tool_exe_marks_installation(self, tmp_path, monkeypatch):
         monkeypatch.setattr(sys, "frozen", True, raising=False)
         monkeypatch.setattr(sys, "executable", str(tmp_path / "PasteAsSymlinkWin-setup.exe"))
         (tmp_path / "PasteAsSymlinkWin.exe").write_text("MZ", encoding="utf-8")
@@ -584,9 +552,7 @@ class TestUninstallDispatch:
             "_installed_from_self",
             lambda b: str(setup_dir) if setup_dir else None,
         )
-        monkeypatch.setattr(
-            installer, "_existing_install", lambda b: str(tmp_path / "registry")
-        )
+        monkeypatch.setattr(installer, "_existing_install", lambda b: str(tmp_path / "registry"))
         captured = {}
         monkeypatch.setattr(
             installer,

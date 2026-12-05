@@ -125,9 +125,7 @@ def _is_allusers_install(install_dir: str, basename: str) -> bool:
         _default_allusers_path(LEGACY_BASENAME),
     )
     norm_install_dir = os.path.normcase(os.path.normpath(install_dir))
-    return norm_install_dir in {
-        os.path.normcase(os.path.normpath(path)) for path in expected
-    }
+    return norm_install_dir in {os.path.normcase(os.path.normpath(path)) for path in expected}
 
 
 def _existing_install_for_scope(basename: str, all_users: bool) -> str | None:
@@ -160,9 +158,7 @@ class _InstallerDialog:
 
         self.root = tk.Tk()
         self.root.title(
-            "PasteAsSymlinkWin - Reinstall"
-            if reinstall_mode
-            else "PasteAsSymlinkWin - Settings"
+            "PasteAsSymlinkWin - Reinstall" if reinstall_mode else "PasteAsSymlinkWin - Settings"
         )
         self.root.resizable(False, False)
         self.root.protocol("WM_DELETE_WINDOW", self._on_cancel)
@@ -256,9 +252,9 @@ class _InstallerDialog:
         self._scope_all.pack(anchor="w")
         if not admin:
             self.scope_var.set("user")
-            tk.Label(
-                scope_lf, text="  Run as admin to install for all users", fg="gray40"
-            ).pack(anchor="w")
+            tk.Label(scope_lf, text="  Run as admin to install for all users", fg="gray40").pack(
+                anchor="w"
+            )
 
         path_lf = tk.LabelFrame(self.root, text="Installation Folder", padx=8, pady=6)
         path_lf.pack(fill="x", **pad)
@@ -314,22 +310,22 @@ class _InstallerDialog:
         aframe = tk.Frame(admin_lf)
         aframe.pack(fill="x", pady=1)
         tk.Label(aframe, text="Files:", width=8, anchor="w").pack(side="left")
-        tk.Checkbutton(
-            aframe, text="Symlink (/f)", variable=self.admin_file_symlink_var
-        ).pack(side="left", padx=4)
-        tk.Checkbutton(
-            aframe, text="Hardlink (/h)", variable=self.admin_file_hardlink_var
-        ).pack(side="left", padx=4)
+        tk.Checkbutton(aframe, text="Symlink (/f)", variable=self.admin_file_symlink_var).pack(
+            side="left", padx=4
+        )
+        tk.Checkbutton(aframe, text="Hardlink (/h)", variable=self.admin_file_hardlink_var).pack(
+            side="left", padx=4
+        )
 
         aframe2 = tk.Frame(admin_lf)
         aframe2.pack(fill="x", pady=1)
         tk.Label(aframe2, text="Folders:", width=8, anchor="w").pack(side="left")
-        tk.Checkbutton(
-            aframe2, text="Symlink (/d)", variable=self.admin_folder_symlink_var
-        ).pack(side="left", padx=4)
-        tk.Checkbutton(
-            aframe2, text="Junction (/j)", variable=self.admin_folder_junction_var
-        ).pack(side="left", padx=4)
+        tk.Checkbutton(aframe2, text="Symlink (/d)", variable=self.admin_folder_symlink_var).pack(
+            side="left", padx=4
+        )
+        tk.Checkbutton(aframe2, text="Junction (/j)", variable=self.admin_folder_junction_var).pack(
+            side="left", padx=4
+        )
 
         # -- Options --
         opt_lf = tk.LabelFrame(self.root, text="Options", padx=8, pady=6)
@@ -408,9 +404,7 @@ class _InstallerDialog:
             self.admin_free_var.set(True)
             self.task_var.set(False)
         self.path_var.set(
-            _default_allusers_path(self.basename)
-            if is_all
-            else _default_user_path(self.basename)
+            _default_allusers_path(self.basename) if is_all else _default_user_path(self.basename)
         )
         if not self._admin:
             path_state = "disabled" if is_all else "normal"
@@ -488,8 +482,7 @@ def _do_install(basename: str, cfg: dict) -> bool:
     all_users = cfg["all_users"]
     # Keep a silent install silent across the elevated relaunch.
     elev_flags = [
-        a for a in sys.argv[1:]
-        if a in ("/nogui", "/n", "/noguiall", "/a", "/repair", "/r")
+        a for a in sys.argv[1:] if a in ("/nogui", "/n", "/noguiall", "/a", "/repair", "/r")
     ]
 
     if all_users and not is_admin():
@@ -596,7 +589,10 @@ def _do_install(basename: str, cfg: dict) -> bool:
 
     if cfg["add_context"]:
         add_context_menu(
-            script_dest, file_opts, folder_opts, launcher_path=launcher,
+            script_dest,
+            file_opts,
+            folder_opts,
+            launcher_path=launcher,
             user_scope=not all_users,
         )
     else:
@@ -608,9 +604,7 @@ def _do_install(basename: str, cfg: dict) -> bool:
     if cfg["use_task"]:
         task_ready = task_scheduler.is_secure_task_target(script_dest)
         if task_command != script_dest:
-            task_ready = task_ready and task_scheduler.is_secure_task_target(
-                task_command
-            )
+            task_ready = task_ready and task_scheduler.is_secure_task_target(task_command)
         if task_ready:
             task_ready = task_scheduler.create_task(basename, task_command, task_args)
         if not task_ready:
@@ -693,11 +687,7 @@ def run_installer_silent(basename: str, *, all_users: bool = True) -> None:
     existing_dir = _existing_install_for_scope(basename, all_users)
     cfg = {
         "install_dir": existing_dir
-        or (
-            _default_allusers_path(basename)
-            if all_users
-            else _default_user_path(basename)
-        ),
+        or (_default_allusers_path(basename) if all_users else _default_user_path(basename)),
         "all_users": all_users,
         "use_task": all_users,
         "admin_free": not all_users,
@@ -741,7 +731,7 @@ def _write_cli_shim(install_dir: str, command: str, command_args: str = "") -> N
     target = f'"{command}"'
     if command_args:
         target += f" {command_args}"
-    content = "@echo off\r\n" f"{target} %*\r\n" "exit /b %errorlevel%\r\n"
+    content = f"@echo off\r\n{target} %*\r\nexit /b %errorlevel%\r\n"
     os.makedirs(os.path.abspath(install_dir), exist_ok=True)
     with open(os.path.join(install_dir, CLI_SHIM_NAME), "w", encoding="utf-8", newline="") as f:
         f.write(content)

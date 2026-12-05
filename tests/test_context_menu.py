@@ -9,7 +9,7 @@ from src.context_menu import _exe_command
 
 
 def test_py_script_runs_via_python(tmp_path, monkeypatch):
-    """.py script → "<python>" "<script>"""""
+    """.py script → "<python>" "<script>""" ""
     monkeypatch.delattr(sys, "frozen", raising=False)
     monkeypatch.setattr(sys, "executable", r"C:\py\python.exe")
     script = tmp_path / "main.py"

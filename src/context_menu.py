@@ -52,9 +52,7 @@ def _get_icon_path(exe_path: str) -> str:
     return exe_path
 
 
-def _write_entry(
-    root, subkey: str, label: str, ico: str, cmd: str, full_opts: str
-) -> bool:
+def _write_entry(root, subkey: str, label: str, ico: str, cmd: str, full_opts: str) -> bool:
     """Write one context menu entry under ``root``. Returns True on success."""
     try:
         key = winreg.CreateKeyEx(root, subkey, 0, winreg.KEY_ALL_ACCESS)
@@ -152,9 +150,7 @@ def remove_context_menu(all_users: bool = False) -> None:
 
 def _remove_keys(keys: tuple[str, ...]) -> None:
     """Remove shell keys from both the merged and per-user classes hives."""
-    _remove_keys_in_roots(
-        keys, (winreg.HKEY_CLASSES_ROOT, winreg.HKEY_CURRENT_USER)
-    )
+    _remove_keys_in_roots(keys, (winreg.HKEY_CLASSES_ROOT, winreg.HKEY_CURRENT_USER))
 
 
 def _remove_keys_in_roots(keys: tuple[str, ...], roots: tuple) -> None:

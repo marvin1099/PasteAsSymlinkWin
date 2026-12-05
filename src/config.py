@@ -73,12 +73,8 @@ class Config:
             self._parser.get("settings", "wildcardloops", fallback="False").lower() == "true"
         )
 
-        file_opts = self._parser.get(
-            "settings", "scriptdefaultfileoptions", fallback="/f"
-        )
-        folder_opts = self._parser.get(
-            "settings", "scriptdefaultfolderoptions", fallback="/j"
-        )
+        file_opts = self._parser.get("settings", "scriptdefaultfileoptions", fallback="/f")
+        folder_opts = self._parser.get("settings", "scriptdefaultfolderoptions", fallback="/j")
         admin_file = self._parser.get("settings", "adminfileoptions", fallback="/f /h")
         admin_folder = self._parser.get("settings", "adminfolderoptions", fallback="/d")
 

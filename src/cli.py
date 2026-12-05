@@ -9,9 +9,28 @@ from pathlib import PureWindowsPath
 #   /h = file hardlink (mklink /h)
 #   /j = dir junction  (mklink /j)
 VALID_FLAGS = {
-    "/f", "/d", "/h", "/j", "/w", "/m", "/u", "/i",
-    "/install", "/uninstall", "/clip", "/noclip",
-    "/g", "/gui", "/o", "/r", "/s", "/c", "/n", "/a", "/x", "/y",
+    "/f",
+    "/d",
+    "/h",
+    "/j",
+    "/w",
+    "/m",
+    "/u",
+    "/i",
+    "/install",
+    "/uninstall",
+    "/clip",
+    "/noclip",
+    "/g",
+    "/gui",
+    "/o",
+    "/r",
+    "/s",
+    "/c",
+    "/n",
+    "/a",
+    "/x",
+    "/y",
 }
 
 # Shell metacharacters that could enable injection via cmd /c mklink.
