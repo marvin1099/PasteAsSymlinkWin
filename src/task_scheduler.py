@@ -6,11 +6,17 @@ import ctypes
 import os
 import subprocess
 import tempfile
+import time
 import winreg
 from ctypes import wintypes
 
+from src import writeback
 from src.config import APP_DIR_NAME
 from src.vbs_launcher import write_hidden_launcher
+
+# A transient Task Scheduler blip must not silently downgrade a paste to a
+# UAC prompt; the query is retried once after this delay.
+_QUERY_RETRY_DELAY = 0.5
 
 _PROGRAM_FILES_KEY = r"SOFTWARE\Microsoft\Windows\CurrentVersion"
 _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -167,21 +173,44 @@ def task_exists(basename: str, exe_path: str | None = None) -> bool:
     registered, non-temp launcher. A task registered by another account is
     still usable by design: the installer grants Users run rights and the
     write-probe gates every invocation.
+
+    The query is retried once: a transient Task Scheduler blip (observed
+    as one failed lookup right after a repair) would otherwise silently
+    downgrade the paste to a UAC prompt. Every failure reason is logged
+    for diagnosis.
     """
-    if exe_path is not None and (
-        not is_secure_task_target(exe_path)
-        or not os.path.isfile(_launcher_path(basename, exe_path))
-    ):
-        return False
-    try:
-        result = subprocess.run(
-            ["schtasks", "/Query", "/TN", _task_name(basename)],
-            capture_output=True,
-            creationflags=subprocess.CREATE_NO_WINDOW,
-        )
-    except OSError:
-        return False
-    return result.returncode == 0
+    if exe_path is not None:
+        if not is_secure_task_target(exe_path):
+            writeback.dbg("task-exists: insecure target; task unavailable")
+            return False
+        if not os.path.isfile(_launcher_path(basename, exe_path)):
+            writeback.dbg("task-exists: launcher missing; task unavailable")
+            return False
+    name = _task_name(basename)
+    for attempt in (1, 2):
+        try:
+            result = subprocess.run(
+                ["schtasks", "/Query", "/TN", name],
+                capture_output=True,
+                creationflags=subprocess.CREATE_NO_WINDOW,
+            )
+        except OSError as exc:
+            writeback.dbg(f"task-exists: query attempt {attempt} raised {exc!r}")
+        else:
+            if result.returncode == 0:
+                if attempt > 1:
+                    writeback.dbg("task-exists: retry succeeded")
+                return True
+            stderr = getattr(result, "stderr", b"") or b""
+            if isinstance(stderr, bytes):
+                stderr = stderr.decode("utf-8", "replace")
+            writeback.dbg(
+                f"task-exists: query attempt {attempt} failed "
+                f"rc={result.returncode} stderr={stderr.strip()[:200]!r}"
+            )
+        if attempt == 1:
+            time.sleep(_QUERY_RETRY_DELAY)
+    return False
 
 
 def create_task(basename: str, exe_path: str, arguments: str = "") -> bool:
@@ -193,6 +222,13 @@ def create_task(basename: str, exe_path: str, arguments: str = "") -> bool:
     running it never shows a console window. ``arguments`` is passed
     through verbatim (used for non-frozen launches: the python executable
     plus the script path).
+
+    S4U logon lets the task start even when its principal account is not
+    logged on - the whole point of the silent elevation path. S4U uses no
+    stored password and grants no network credentials; the child only
+    needs the local filesystem and a localhost writeback socket, and every
+    invocation is gated by the caller's write-proof probe (and, for
+    overwrites, delete access on the target).
     """
     if not is_secure_task_target(exe_path):
         return False
@@ -205,9 +241,7 @@ def create_task(basename: str, exe_path: str, arguments: str = "") -> bool:
     if arguments:
         action_args += f" {arguments}"
     action_args += ' /taskwriteback "$(Arg0)"'
-    wscript = os.path.join(
-        os.environ.get("SYSTEMROOT", r"C:\Windows"), "System32", "wscript.exe"
-    )
+    wscript = os.path.join(os.environ.get("SYSTEMROOT", r"C:\Windows"), "System32", "wscript.exe")
     xml = f"""\
 <?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
@@ -217,7 +251,7 @@ def create_task(basename: str, exe_path: str, arguments: str = "") -> bool:
   <Triggers />
   <Principals>
     <Principal id="Author">
-      <LogonType>InteractiveToken</LogonType>
+      <LogonType>S4U</LogonType>
       <RunLevel>HighestAvailable</RunLevel>
     </Principal>
   </Principals>
@@ -279,6 +313,9 @@ try {{
     $service = New-Object -ComObject 'Schedule.Service'
     $service.Connect()
     $task = $service.GetFolder('\\').GetTask({_powershell_literal(_task_name(basename))})
+    # S4U logon: the instance starts even when the principal is not logged
+    # on. A start that produces no child is caught by the parent's
+    # connect timeout, which falls back to UAC.
     $task.Run([string[]]@({_powershell_literal(str(writeback_port))})) | Out-Null
     exit 0
 }} catch {{

@@ -20,7 +20,12 @@ _ARGS_TIMEOUT = 30.0
 _silent = False
 _child_args: list[str] | None = None
 _task_child = False
+_orphaned_task_child = False
 _invalid_task_invocation = False
+
+
+class ChildDidNotConnect(RuntimeError):
+    """A launched elevated process did not complete the writeback handshake."""
 
 
 class _NullStream:
@@ -186,7 +191,7 @@ def activate_child(basename: str) -> ChildWriteback | None:
     the marker file), the real arguments arrive over the socket instead of a
     temp args file.
     """
-    global _child_args, _silent, _task_child
+    global _child_args, _orphaned_task_child, _silent, _task_child
     task_port = _extract_task_port(sys.argv)
     if _invalid_task_invocation:
         return None
@@ -200,12 +205,15 @@ def activate_child(basename: str) -> ChildWriteback | None:
     try:
         sock = socket.create_connection(("127.0.0.1", port))
     except OSError:
+        if from_file:
+            _mark_orphaned_task_child()
         return None
     _send(sock, {"type": "start", "pid": os.getpid()})
     if from_file:
         received = _recv_args(sock)
         if received is None:
             sock.close()
+            _mark_orphaned_task_child()
             return None
         args, _silent = received
         _child_args = args
@@ -213,6 +221,22 @@ def activate_child(basename: str) -> ChildWriteback | None:
     sys.stdout = _SocketStream(sock, "stdout")
     sys.stderr = _SocketStream(sock, "stderr")
     return ChildWriteback(sock)
+
+
+def _mark_orphaned_task_child() -> None:
+    """Record that a scheduled-task child lost its parent before the handshake.
+
+    Such a child has no arguments and no parent: the parent already started a
+    fallback (UAC). It must exit quietly instead of erroring into an
+    invisible desktop or acting on its own.
+    """
+    global _orphaned_task_child
+    _orphaned_task_child = True
+
+
+def orphaned_task_child() -> bool:
+    """True when a scheduled-task child could not reach its parent."""
+    return _orphaned_task_child
 
 
 def should_relay() -> bool:
@@ -528,11 +552,20 @@ def setup_console_streams(writeback_child: ChildWriteback | None = None) -> None
     dbg("setup: branch=null-streams")
 
 
-def run_writeback_parent(launch, args: list[str], *, silent: bool = False) -> int:
+def run_writeback_parent(
+    launch,
+    args: list[str],
+    *,
+    silent: bool = False,
+    connect_timeout: float | None = None,
+    require_child: bool = False,
+) -> int:
     """Host a writeback socket while ``launch`` starts the elevated child.
 
     ``launch`` receives the full argument list (``args`` plus the writeback
-    flag and port) and must return True when the child was started.
+    flag and port) and must return True when the child was started. When
+    ``require_child`` is true, failure to connect raises
+    ``ChildDidNotConnect`` so callers can take a fallback path.
     """
     srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     try:
@@ -542,7 +575,7 @@ def run_writeback_parent(launch, args: list[str], *, silent: bool = False) -> in
     except OSError:
         return 1
 
-    srv.settimeout(_CONNECT_TIMEOUT)
+    srv.settimeout(_CONNECT_TIMEOUT if connect_timeout is None else connect_timeout)
     try:
         launched = bool(launch(args + [FLAG, str(port)]))
     except Exception:
@@ -555,8 +588,12 @@ def run_writeback_parent(launch, args: list[str], *, silent: bool = False) -> in
 
     try:
         conn, _ = srv.accept()
-    except OSError:
+    except OSError as exc:
         srv.close()
+        if require_child:
+            raise ChildDidNotConnect(
+                "Elevated process did not connect to the writeback server."
+            ) from exc
         _print_to(sys.stderr, "Elevated process did not connect.")
         return 1
     srv.close()

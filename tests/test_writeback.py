@@ -212,9 +212,7 @@ def test_task_bootstrap_connects_and_removes_only_valid_port(monkeypatch):
     srv.bind(("127.0.0.1", 0))
     srv.listen(1)
     port = srv.getsockname()[1]
-    monkeypatch.setattr(
-        sys, "argv", ["PasteAsSymlinkWin", writeback.TASK_FLAG, str(port)]
-    )
+    monkeypatch.setattr(sys, "argv", ["PasteAsSymlinkWin", writeback.TASK_FLAG, str(port)])
     monkeypatch.setattr(writeback, "_invalid_task_invocation", False)
     monkeypatch.setattr(writeback, "_child_args", None)
     monkeypatch.setattr(writeback, "_silent", False)
@@ -248,6 +246,40 @@ def test_task_bootstrap_rejects_extra_arguments(monkeypatch):
     monkeypatch.setattr(writeback, "_invalid_task_invocation", False)
     assert writeback.activate_child("PasteAsSymlinkWin") is None
     assert writeback.invalid_task_invocation()
+
+
+def _unused_loopback_port() -> int:
+    """Grab a loopback port nothing is listening on (bind, then release)."""
+    probe = socket.socket()
+    probe.bind(("127.0.0.1", 0))
+    port = probe.getsockname()[1]
+    probe.close()
+    return port
+
+
+def test_activate_child_marks_orphaned_task_child(monkeypatch):
+    """A task child whose parent is gone must report itself as orphaned."""
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["PasteAsSymlinkWin", writeback.TASK_FLAG, str(_unused_loopback_port())],
+    )
+    monkeypatch.setattr(writeback, "_invalid_task_invocation", False)
+    monkeypatch.setattr(writeback, "_orphaned_task_child", False)
+    assert writeback.activate_child("PasteAsSymlinkWin") is None
+    assert writeback.orphaned_task_child() is True
+
+
+def test_activate_child_without_task_flag_never_orphans(monkeypatch):
+    """Only scheduled-task children count as orphaned on a failed handshake."""
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["PasteAsSymlinkWin", writeback.FLAG, str(_unused_loopback_port())],
+    )
+    monkeypatch.setattr(writeback, "_orphaned_task_child", False)
+    assert writeback.activate_child("PasteAsSymlinkWin") is None
+    assert writeback.orphaned_task_child() is False
 
 
 def test_run_writeback_parent_sends_args(capsys):
