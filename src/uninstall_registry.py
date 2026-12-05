@@ -30,7 +30,10 @@ def add_uninstall_entry(
         winreg.SetValueEx(key, "DisplayVersion", 0, winreg.REG_SZ, "1.2")
         winreg.SetValueEx(key, "EstimatedSize", 0, winreg.REG_DWORD, 5000)
         winreg.SetValueEx(key, "InstallLocation", 0, winreg.REG_SZ, install_dir)
-        winreg.SetValueEx(key, "NoModify", 0, winreg.REG_DWORD, 1)
+        # ModifyPath (the Settings "Modify" button) reopens the configuration
+        # wizard, which doubles as repair/reconfigure for the installation.
+        winreg.SetValueEx(key, "ModifyPath", 0, winreg.REG_SZ, prefix)
+        winreg.SetValueEx(key, "NoModify", 0, winreg.REG_DWORD, 0)
         winreg.SetValueEx(key, "NoRepair", 0, winreg.REG_DWORD, 1)
         winreg.SetValueEx(key, "Publisher", 0, winreg.REG_SZ, "PasteAsSymlinkWin")
         uninstall_cmd = f"{prefix} /uninstall"

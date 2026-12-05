@@ -52,12 +52,12 @@ def test_create_task_action_is_wscript_with_launcher(monkeypatch, tmp_path):
 
     xml = captured["xml"]
     assert f"<Command>{_wscript()}</Command>" in xml
-    launcher = os.path.join(str(install_dir), "testtool-elevation.vbs")
+    launcher = os.path.join(str(install_dir), "app", "testtool-elevation.vbs")
     assert f'"{launcher}" "{exe}"' in xml
     assert '/taskwriteback "$(Arg0)"' in xml
     assert "<MultipleInstancesPolicy>Queue</MultipleInstancesPolicy>" in xml
     assert "<Hidden>true</Hidden>" in xml
-    assert (install_dir / "testtool-elevation.vbs").is_file()
+    assert (install_dir / "app" / "testtool-elevation.vbs").is_file()
     acl_script = next(
         _powershell_script(argv)
         for argv in captured["calls"]
@@ -91,7 +91,7 @@ def test_run_task_refuses_missing_protected_launcher(monkeypatch, tmp_path):
     exe = tmp_path / "PasteAsSymlinkWin.exe"
     exe.write_bytes(b"MZ")
     task_scheduler.create_task("testtool", str(exe))
-    launcher = tmp_path / "testtool-elevation.vbs"
+    launcher = tmp_path / "app" / "testtool-elevation.vbs"
     launcher.unlink()
     captured["calls"].clear()
     assert task_scheduler.run_task("testtool", str(exe), 45678) is False
@@ -185,9 +185,9 @@ def test_delete_task_removes_launcher(monkeypatch, tmp_path):
     exe = tmp_path / "PasteAsSymlinkWin.exe"
     exe.write_bytes(b"MZ")
     task_scheduler.create_task("testtool", str(exe))
-    assert (tmp_path / "testtool-elevation.vbs").is_file()
+    assert (tmp_path / "app" / "testtool-elevation.vbs").is_file()
     assert task_scheduler.delete_task("testtool", str(exe)) is True
-    assert not (tmp_path / "testtool-elevation.vbs").exists()
+    assert not (tmp_path / "app" / "testtool-elevation.vbs").exists()
 
 
 def test_create_task_cleans_up_xml(monkeypatch, tmp_path):
@@ -228,4 +228,4 @@ def test_create_task_rejects_unprotected_target(monkeypatch, tmp_path):
     monkeypatch.setattr(task_scheduler, "is_secure_task_target", lambda path: False)
 
     assert not task_scheduler.create_task("testtool", str(exe))
-    assert not (tmp_path / "testtool-elevation.vbs").exists()
+    assert not (tmp_path / "app" / "testtool-elevation.vbs").exists()

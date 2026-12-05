@@ -9,6 +9,7 @@ import tempfile
 import winreg
 from ctypes import wintypes
 
+from src.config import APP_DIR_NAME
 from src.vbs_launcher import write_hidden_launcher
 
 _PROGRAM_FILES_KEY = r"SOFTWARE\Microsoft\Windows\CurrentVersion"
@@ -101,16 +102,20 @@ def _legacy_launcher_path(basename: str) -> str:
 
 
 def _launcher_path(basename: str, exe_path: str) -> str:
-    """Return a launcher path protected with the installed executable."""
-    return os.path.join(
-        os.path.dirname(os.path.abspath(exe_path)), f"{basename}-elevation.vbs"
-    )
+    """Return a launcher path protected with the installed executable.
+
+    New installs keep the launcher in the install dir's ``app`` subfolder
+    (out of the PATH-registered root); older flat installs had it beside
+    the exe, which stays supported for task repair.
+    """
+    exe_dir = os.path.dirname(os.path.abspath(exe_path))
+    return os.path.join(exe_dir, APP_DIR_NAME, f"{basename}-elevation.vbs")
 
 
 def _ensure_launcher(basename: str, exe_path: str) -> str:
     """(Re)write the wscript launcher for the task action.
 
-    The launcher lives beside the installed executable, not in the caller's
+    The launcher lives in the protected install tree, not in the caller's
     writable temp directory: Task Scheduler runs it elevated. Setup/repair
     creates it, and runtime falls back to UAC if it has been removed.
     """

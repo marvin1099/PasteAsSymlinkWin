@@ -38,6 +38,7 @@ def write_hidden_launcher(vbs_path: str, cwd: str) -> str:
     if not cwd:
         cwd = os.getcwd()
     content = _TEMPLATE.format(cwd=cwd)
+    os.makedirs(os.path.dirname(os.path.abspath(vbs_path)), exist_ok=True)
     with open(vbs_path, "w", encoding="utf-8", newline="\r\n") as f:
         f.write(content)
     return vbs_path

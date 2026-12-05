@@ -13,6 +13,7 @@ import sys
 
 from src import task_scheduler
 from src.config import (
+    APP_DIR_NAME,
     APP_EXE_NAME,
     CLI_SHIM_NAME,
     HIDDEN_LAUNCHER_NAME,
@@ -68,12 +69,38 @@ def _default_allusers_path(basename: str) -> str:
     return os.path.join(pf, basename)
 
 
+def _app_dir(install_dir: str) -> str:
+    """The ``app`` subfolder holding everything except the tool bundle.
+
+    The PATH-registered install root stays clean: shell searches there
+    only ever find PasteAsSymlinkWin.exe (+ the _internal payload folder).
+    """
+    return os.path.join(install_dir, APP_DIR_NAME)
+
+
+def _conf_dir(install_dir: str, basename: str) -> str:
+    """The folder that actually holds the config for ``install_dir``.
+
+    New installs keep it in the ``app`` subfolder; older flat layouts
+    stored it beside the executable. Prefer the new location, fall back
+    to the old one, and default to the new one when nothing exists.
+    """
+    for candidate in (_app_dir(install_dir), install_dir):
+        if any(
+            os.path.isfile(os.path.join(candidate, f"{name}.conf"))
+            for name in (basename, LEGACY_BASENAME)
+        ):
+            return candidate
+    return _app_dir(install_dir)
+
+
 def _load_install_config(install_dir: str, basename: str) -> Config:
     """Load current settings, falling back to the previous branded config."""
-    config = Config(install_dir, basename)
+    conf_dir = _conf_dir(install_dir, basename)
+    config = Config(conf_dir, basename)
     if config.load() or basename == LEGACY_BASENAME:
         return config
-    legacy = Config(install_dir, LEGACY_BASENAME)
+    legacy = Config(conf_dir, LEGACY_BASENAME)
     if legacy.load():
         return legacy
     return config
@@ -81,9 +108,10 @@ def _load_install_config(install_dir: str, basename: str) -> Config:
 
 def _remove_legacy_files(install_dir: str) -> None:
     """Remove files left by the previous product branding after migration."""
-    for name in LEGACY_INSTALL_FILES:
-        with contextlib.suppress(OSError):
-            os.remove(os.path.join(install_dir, name))
+    for folder in (_app_dir(install_dir), install_dir):
+        for name in LEGACY_INSTALL_FILES:
+            with contextlib.suppress(OSError):
+                os.remove(os.path.join(folder, name))
 
 
 def _is_allusers_install(install_dir: str, basename: str) -> bool:
@@ -495,7 +523,9 @@ def _do_install(basename: str, cfg: dict) -> bool:
     admin_file = cfg.get("admin_file_opts", "/f /h").strip()
     admin_folder = cfg.get("admin_folder_opts", "/d").strip()
 
-    config = Config(install_dir, basename)
+    os.makedirs(_app_dir(install_dir), exist_ok=True)
+
+    config = Config(_app_dir(install_dir), basename)
     config.task = cfg["use_task"]
     config.admin_free = cfg.get("admin_free", not all_users)
     config.wildcard_loops = cfg["wildcard_loops"]
@@ -505,6 +535,10 @@ def _do_install(basename: str, cfg: dict) -> bool:
     config.admin_folder_opts = admin_folder
     config.all_users = all_users
     config.save()
+    # A repaired flat-layout install keeps its old config beside the exe;
+    # the migrated one lives in the app subfolder now.
+    with contextlib.suppress(OSError):
+        os.remove(os.path.join(install_dir, f"{basename}.conf"))
 
     frozen = getattr(sys, "frozen", False)
     if frozen:
@@ -515,13 +549,21 @@ def _do_install(basename: str, cfg: dict) -> bool:
         _copy_payload(install_dir, basename, payload)
         script_dest = os.path.join(install_dir, APP_EXE_NAME)
         task_command, task_args = script_dest, ""
-        # Keep the setup executable next to the tool so uninstall/repair stay
-        # available after the download is gone; Apps & Features points at it.
+        # Keep the setup executable inside the protected install tree so
+        # uninstall/repair stay available after the download is gone;
+        # Apps & Features points at it (through the hidden launcher).
         setup_src = os.path.abspath(sys.executable)
-        setup_dst = os.path.join(install_dir, SETUP_EXE_NAME)
+        setup_dst = os.path.join(_app_dir(install_dir), SETUP_EXE_NAME)
         if os.path.normcase(setup_src) != os.path.normcase(setup_dst):
             shutil.copy2(setup_src, setup_dst)
         cmd_prefix = f'"{setup_dst}"'
+        # A repaired older flat install may still hold its old-layout shim
+        # and hidden launcher at the root; the new ones live in the app
+        # subfolder now. The running setup exe at the old location is
+        # handled by the scheduled self-delete instead.
+        for name in (CLI_SHIM_NAME, HIDDEN_LAUNCHER_NAME):
+            with contextlib.suppress(OSError):
+                os.remove(os.path.join(install_dir, name))
     else:
         # Source run: register the tool script (src/main.py), not the setup
         # entry point that is executing right now.
@@ -540,7 +582,7 @@ def _do_install(basename: str, cfg: dict) -> bool:
     # Apps & Features runs the uninstall string through wscript with window
     # style 0, so the console setup process never flashes a window there.
     launcher = write_hidden_launcher(
-        os.path.join(install_dir, HIDDEN_LAUNCHER_NAME), install_dir
+        os.path.join(_app_dir(install_dir), HIDDEN_LAUNCHER_NAME), install_dir
     )
     cmd_prefix = f'wscript.exe "{launcher}" {cmd_prefix}'
 
@@ -688,6 +730,7 @@ def _write_cli_shim(install_dir: str, command: str, command_args: str = "") -> N
     if command_args:
         target += f" {command_args}"
     content = "@echo off\r\n" f"{target} %*\r\n" "exit /b %errorlevel%\r\n"
+    os.makedirs(os.path.abspath(install_dir), exist_ok=True)
     with open(os.path.join(install_dir, CLI_SHIM_NAME), "w", encoding="utf-8", newline="") as f:
         f.write(content)
 
@@ -705,12 +748,17 @@ def _payload_dir() -> str | None:
 
 
 def _copy_payload(install_dir: str, basename: str, payload: str) -> None:
-    """Copy the embedded tool bundle (exe + _internal) and refresh the shim."""
+    """Copy the embedded tool bundle (exe + _internal) and refresh the shim.
+
+    The exe lands in the install root (the only PATH-visible binary);
+    the CLI shim goes into the app subfolder next to the other support
+    files. In a frozen install shells resolve the exe directly anyway.
+    """
     src_n = os.path.normcase(os.path.normpath(payload))
     dst_n = os.path.normcase(os.path.normpath(install_dir))
     if src_n != dst_n:
         shutil.copytree(payload, install_dir, dirs_exist_ok=True)
-    _write_cli_shim(install_dir, os.path.join(install_dir, APP_EXE_NAME))
+    _write_cli_shim(_app_dir(install_dir), os.path.join(install_dir, APP_EXE_NAME))
 
 
 def _installed_from_self(basename: str) -> str | None:
@@ -718,19 +766,30 @@ def _installed_from_self(basename: str) -> str | None:
 
     With uninstall entries in both hives at once, the registry lookup
     cannot know which entry invoked us - but the setup executable copied
-    into an installation always runs from that installation's folder, so
-    it decides over the registry. Source runs return None.
+    into an installation always runs from that installation's app
+    subfolder (or, in older flat layouts, its root), so that decides over
+    the registry. Returns the canonical install root. Source runs return
+    None.
     """
     if not getattr(sys, "frozen", False):
         return None
     here = os.path.dirname(os.path.abspath(sys.executable))
-    if (
-        os.path.isfile(os.path.join(here, f"{basename}.conf"))
-        or os.path.isfile(os.path.join(here, f"{LEGACY_BASENAME}.conf"))
-        or os.path.isfile(os.path.join(here, APP_EXE_NAME))
-        or os.path.isfile(os.path.join(here, f"{LEGACY_BASENAME}.exe"))
-    ):
-        return here
+    parent = os.path.dirname(here)
+
+    def _conf_at(folder: str) -> bool:
+        return any(
+            os.path.isfile(os.path.join(folder, f"{name}.conf"))
+            for name in (basename, LEGACY_BASENAME)
+        )
+
+    def _exe_at(folder: str) -> bool:
+        return os.path.isfile(os.path.join(folder, APP_EXE_NAME)) or os.path.isfile(
+            os.path.join(folder, f"{LEGACY_BASENAME}.exe")
+        )
+
+    for candidate in (parent, here):
+        if _conf_at(candidate) or _exe_at(candidate):
+            return candidate
     return None
 
 
@@ -750,9 +809,7 @@ def _existing_install(basename: str) -> str | None:
         _default_allusers_path(LEGACY_BASENAME),
     )
     for path in candidates:
-        if os.path.isfile(os.path.join(path, f"{basename}.conf")) or os.path.isfile(
-            os.path.join(path, f"{LEGACY_BASENAME}.conf")
-        ):
+        if _conf_dir(path, basename) != _app_dir(path):
             return path
     return None
 
@@ -859,7 +916,9 @@ def run_uninstaller(
 
     # The setup exe may be this very process (Apps & Features flow): the
     # immediate remove then fails silently and the scheduled cleanup below
-    # deletes it once the process has exited.
+    # deletes it once the process has exited. Support files live in the
+    # app subfolder on new installs and beside the exe on older flat ones,
+    # so every name is tried in both places.
     for name in (
         f"{basename}.ico",
         CLI_SHIM_NAME,
@@ -868,10 +927,11 @@ def run_uninstaller(
         SETUP_EXE_NAME,
         *LEGACY_INSTALL_FILES,
     ):
-        path = os.path.join(install_dir, name)
-        if os.path.isfile(path):
-            with contextlib.suppress(OSError):
-                os.remove(path)
+        for folder in (_app_dir(install_dir), install_dir):
+            path = os.path.join(folder, name)
+            if os.path.isfile(path):
+                with contextlib.suppress(OSError):
+                    os.remove(path)
     internal = os.path.join(install_dir, "_internal")
     if os.path.isdir(internal):
         shutil.rmtree(internal, ignore_errors=True)
@@ -880,6 +940,7 @@ def run_uninstaller(
         install_dir,
         [
             os.path.join(install_dir, APP_EXE_NAME),
+            os.path.join(_app_dir(install_dir), SETUP_EXE_NAME),
             os.path.join(install_dir, SETUP_EXE_NAME),
         ],
     )

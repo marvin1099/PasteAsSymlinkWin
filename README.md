@@ -174,10 +174,14 @@ The build produces `dist\PasteAsSymlinkWin\` and
 
 ## Configuration and removal
 
-The installer stores `PasteAsSymlinkWin.conf` alongside the installed executable.
-Use **Settings → Apps → PasteAsSymlinkWin → Uninstall**, or run
-`PasteAsSymlinkWin-setup.exe /u` (`/uninstall`). Uninstall removes the registered
-context menu, scheduled task, PATH entry, configuration, and installed files.
+The installer stores `PasteAsSymlinkWin.conf` in the `app` subfolder of the
+install directory; the install root holds only `PasteAsSymlinkWin.exe` (and its
+`_internal` payload folder), so the PATH entry surfaces just the tool.
+Use **Settings → Apps → PasteAsSymlinkWin → Modify** to reopen the configuration
+wizard (it also serves as repair/reconfigure), or **Uninstall** to remove it.
+From the command line, run `PasteAsSymlinkWin-setup.exe /u` (`/uninstall`).
+Uninstall removes the registered context menu, scheduled task, PATH entry,
+configuration, and installed files.
 
 ## License
 

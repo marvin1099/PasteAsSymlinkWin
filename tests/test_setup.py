@@ -67,6 +67,97 @@ class TestPayloadDir:
         assert installer._payload_dir() is None
 
 
+class TestAppSubfolderLayout:
+    def test_copy_payload_keeps_install_root_clean(self, tmp_path):
+        payload = tmp_path / "payload"
+        (payload / "_internal").mkdir(parents=True)
+        (payload / "PasteAsSymlinkWin.exe").write_bytes(b"MZ")
+        install = tmp_path / "install"
+
+        installer._copy_payload(str(install), "PasteAsSymlinkWin", str(payload))
+
+        assert (install / "PasteAsSymlinkWin.exe").is_file()
+        assert (install / "_internal").is_dir()
+        shim = install / "app" / "PasteAsSymlinkWin.bat"
+        assert shim.is_file()
+        assert f'"{install / "PasteAsSymlinkWin.exe"}"' in shim.read_text(encoding="utf-8")
+        # Nothing executable besides the tool stays visible in the root.
+        assert not (install / "app" / "PasteAsSymlinkWin-setup.exe").exists()
+
+    def test_source_install_writes_conf_and_launcher_into_app(
+        self, monkeypatch, tmp_path
+    ):
+        source_dir = tmp_path / "source"
+        source_dir.mkdir()
+        (source_dir / "setup_main.py").write_text("", encoding="utf-8")
+        (source_dir / "main.py").write_text("", encoding="utf-8")
+        monkeypatch.delattr(sys, "frozen", raising=False)
+        monkeypatch.setattr(installer, "get_exe_path", lambda: str(source_dir / "setup_main.py"))
+        monkeypatch.setattr(installer, "add_to_path", lambda *args, **kwargs: None)
+        monkeypatch.setattr(installer, "add_uninstall_entry", lambda *args, **kwargs: None)
+        monkeypatch.setattr(installer, "remove_uninstall_entry", lambda **kwargs: None)
+        monkeypatch.setattr(installer, "remove_context_menu", lambda: None)
+        monkeypatch.setattr(installer.task_scheduler, "delete_task", lambda *args, **kwargs: None)
+
+        install = tmp_path / "install"
+        installer._do_install(
+            "PasteAsSymlinkWin",
+            {
+                "install_dir": str(install),
+                "all_users": False,
+                "use_task": False,
+                "admin_free": True,
+                "wildcard_loops": False,
+                "file_opts": "/f",
+                "folder_opts": "/j",
+                "admin_file_opts": "/f",
+                "admin_folder_opts": "/d",
+                "add_context": False,
+                "add_to_path": False,
+            },
+        )
+
+        assert (install / "app" / "PasteAsSymlinkWin.conf").is_file()
+        assert (install / "app" / "PasteAsSymlinkWin-hidden.vbs").is_file()
+        # Source-run CLI shim stays reachable from the PATH root (no exe).
+        assert (install / "PasteAsSymlinkWin.bat").is_file()
+        assert not (install / "app" / "PasteAsSymlinkWin.bat").exists()
+
+    def test_repair_migrates_flat_config_into_app(self, monkeypatch, tmp_path):
+        """An old flat install keeps its settings and gains the app layout."""
+        install = tmp_path / "install"
+        install.mkdir()
+        (install / "PasteAsSymlinkWin.conf").write_text(
+            "[settings]\n"
+            "task = False\n"
+            "wildcardloops = True\n"
+            "scriptdefaultfileoptions = /h\n"
+            "scriptdefaultfolderoptions = /d\n"
+            "adminfileoptions = /f\n"
+            "adminfolderoptions = /j\n"
+            "adminfree = True\n"
+            "allusers = False\n",
+            encoding="utf-8",
+        )
+        monkeypatch.delattr(sys, "frozen", raising=False)
+        monkeypatch.setattr(installer, "get_exe_path", lambda: str(install / "setup.exe"))
+        monkeypatch.setattr(installer, "add_to_path", lambda *args, **kwargs: None)
+        monkeypatch.setattr(installer, "add_uninstall_entry", lambda *args, **kwargs: None)
+        monkeypatch.setattr(installer, "remove_uninstall_entry", lambda **kwargs: None)
+        monkeypatch.setattr(installer, "remove_context_menu", lambda: None)
+        monkeypatch.setattr(installer.task_scheduler, "delete_task", lambda *args, **kwargs: None)
+
+        cfg = installer._config_as_cfg(str(install), "PasteAsSymlinkWin")
+        assert cfg is not None and cfg["file_opts"] == "/h"
+        installer._do_install("PasteAsSymlinkWin", cfg)
+
+        assert (install / "app" / "PasteAsSymlinkWin.conf").is_file()
+        assert not (install / "PasteAsSymlinkWin.conf").exists()
+        migrated = installer._load_install_config(str(install), "PasteAsSymlinkWin")
+        assert migrated.load()
+        assert migrated.script_default_file_opts == "/h"
+
+
 class TestSilentInstallConfigPreservation:
     @staticmethod
     def _write_config(install_dir, monkeypatch, tmp_path, **overrides):
@@ -266,7 +357,9 @@ class TestInstallRegistrationCleanup:
             },
         )
 
-        config = installer.Config(str(install_dir), "PasteAsSymlinkWin")
+        config = installer.Config(
+            installer._app_dir(str(install_dir)), "PasteAsSymlinkWin"
+        )
         assert config.load()
         assert task_ready is False
         assert config.task is False
@@ -359,6 +452,34 @@ class TestInstalledFromSelf:
         monkeypatch.delattr(sys, "frozen", raising=False)
         monkeypatch.setattr(sys, "executable", str(tmp_path / "python.exe"))
         assert installer._installed_from_self("PasteAsSymlinkWin") is None
+
+    def test_frozen_setup_in_app_subfolder_marks_parent_installation(
+        self, tmp_path, monkeypatch
+    ):
+        install = tmp_path / "install"
+        app = install / "app"
+        app.mkdir(parents=True)
+        (app / "PasteAsSymlinkWin.conf").write_text("[settings]\n", encoding="utf-8")
+        (install / "PasteAsSymlinkWin.exe").write_bytes(b"MZ")
+        monkeypatch.setattr(sys, "frozen", True, raising=False)
+        monkeypatch.setattr(
+            sys, "executable", str(app / "PasteAsSymlinkWin-setup.exe")
+        )
+        assert installer._installed_from_self("PasteAsSymlinkWin") == str(install)
+
+    def test_frozen_setup_in_loose_app_folder_marks_parent(
+        self, tmp_path, monkeypatch
+    ):
+        """Exe marker in the parent decides even without any conf file."""
+        install = tmp_path / "install"
+        app = install / "app"
+        app.mkdir(parents=True)
+        (install / "PasteAsSymlinkWin.exe").write_bytes(b"MZ")
+        monkeypatch.setattr(sys, "frozen", True, raising=False)
+        monkeypatch.setattr(
+            sys, "executable", str(app / "PasteAsSymlinkWin-setup.exe")
+        )
+        assert installer._installed_from_self("PasteAsSymlinkWin") == str(install)
 
     def test_frozen_setup_with_conf_marks_installation(self, tmp_path, monkeypatch):
         monkeypatch.setattr(sys, "frozen", True, raising=False)

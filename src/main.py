@@ -18,7 +18,13 @@ from src.cli import (
     validate_args,
 )
 from src.clipboard import get_clipboard_paths
-from src.config import APP_BASENAME, LEGACY_BASENAME, SETUP_EXE_NAME, Config
+from src.config import (
+    APP_BASENAME,
+    APP_DIR_NAME,
+    LEGACY_BASENAME,
+    SETUP_EXE_NAME,
+    Config,
+)
 from src.elevation import (
     elevate,
     elevate_force_uac,
@@ -42,75 +48,58 @@ BASENAME = APP_BASENAME
 def get_install_dir() -> str:
     """Find the install directory by searching for the config file."""
     script_dir = os.path.dirname(sys.executable)
-    # 1. Config next to exe/script (normal install or running from install dir)
-    if any(
-        os.path.isfile(os.path.join(script_dir, f"{name}.conf"))
-        for name in (BASENAME, LEGACY_BASENAME)
-    ):
-        return script_dir
-    # 2. Check known install locations (when launched from PATH / context menu)
+    app_dir = os.path.join(script_dir, APP_DIR_NAME)
+
+    def _has_conf(folder: str) -> bool:
+        return any(
+            os.path.isfile(os.path.join(folder, f"{name}.conf"))
+            for name in (BASENAME, LEGACY_BASENAME)
+        )
+
+    # 1. Config next to exe (old flat layout) or in the app subfolder.
+    if _has_conf(script_dir) or _has_conf(app_dir):
+        return app_dir if _has_conf(app_dir) else script_dir
+    # 2. Check known install locations (when launched from PATH / context menu);
+    #    both the app subfolder (new) and the root (old) layouts are checked.
     candidates = [
-        os.path.join(os.environ.get("LOCALAPPDATA", ""), name)
+        base
         for name in (BASENAME, LEGACY_BASENAME)
-    ] + [
-        os.path.join(os.environ.get("PROGRAMFILES", ""), name)
-        for name in (BASENAME, LEGACY_BASENAME)
+        for base in (
+            os.path.join(os.environ.get("LOCALAPPDATA", ""), name),
+            os.path.join(os.environ.get("PROGRAMFILES", ""), name),
+        )
     ]
     for path in candidates:
-        if path and any(
-            os.path.isfile(os.path.join(path, f"{name}.conf"))
-            for name in (BASENAME, LEGACY_BASENAME)
-        ):
+        app = os.path.join(path, APP_DIR_NAME)
+        if _has_conf(app):
+            return app
+        if _has_conf(path):
             return path
     # 3. Fallback: exe/script directory (portable mode: no config anywhere)
     return script_dir
 
 
 HELP_TEXT = """PasteAsSymlinkWin - Usage:
-  PasteAsSymlinkWin [/flags] [paths...]   Create symlinks from clipboard
-  PasteAsSymlinkWin /resetconfig            Remove config
-  PasteAsSymlinkWin /reconfigure            Remove config and re-run setup
-  PasteAsSymlinkWin /adminfree             Skip admin-needing ops instead of elevating
-  PasteAsSymlinkWin /help                  Show this help
-  PasteAsSymlinkWin /?                     Show this help
-  Single-letter aliases: /x /resetconfig, /y /reconfigure, /a /adminfree,
-  /c /clip, /n /noclip
+  PasteAsSymlinkWin [/flags] [paths...]   Create links from clipboard
+  PasteAsSymlinkWin /x                    Remove config
+  PasteAsSymlinkWin /y                    Remove config and rerun setup
+  PasteAsSymlinkWin /u [/n]               Uninstall (add /n to skip prompts)
+  PasteAsSymlinkWin /i                    Open the setup wizard
+  PasteAsSymlinkWin /?                    Show this help
 
-Setup (PasteAsSymlinkWin-setup.exe):
-  (no flags)          Interactive install/repair wizard
-  /n                  Silent install (current user) - /nogui
-  /a                  Silent install (all users) - /noguiall
-  /r                  Repair installation - /repair
-  /u [/n]             Uninstall (add /n to skip prompts) - /uninstall [/nogui]
+  The last path is the destination; earlier paths are sources.
+  With one path the clipboard supplies the sources (disable with /n).
+  With 2+ paths the clipboard is ignored unless /c is set.
+  Install, repair or uninstall: run PasteAsSymlinkWin-setup.exe (/? for help).
 
-Flags (for symlink creation):
-  /f   File symlink (mklink default, no flag needed)
-  /d   Directory symlink (mklink /d)
-  /h   File hard link (mklink /h)
-  /j   Directory junction (mklink /j)
-  /w   Enable wildcard loop expansion
-  /m   Disable wildcard loop expansion (overrides installed config)
-  /g   Show the GUI conflict dialog on duplicate names
-       (the context menu passes this automatically; a CLI run in an
-       interactive terminal asks in the terminal instead; without a
-       terminal duplicates are skipped)
-  /o   On duplicate names: overwrite (automation - never asks)
-  /r   On duplicate names: rename with a (-N) suffix (automation)
-  /s   On duplicate names: skip (automation)
-  /c   Alias for /clip
-  /n   Alias for /noclip
-  /a   Alias for /adminfree
-
-Path logic:
-  Last argument is always the destination folder.
-  All other arguments are source paths (files/folders to link).
-  Clipboard is used as sources only (never destination).
-  With 2+ args: clipboard ignored unless /clip is set.
-  With 1 arg: clipboard provides sources (disable with /noclip).
-
-Clipboard control:
-  /clip    Force include clipboard as additional sources
-  /noclip  Disable clipboard entirely
+Flags:
+  /f  File symlink (default)   /h  File hard link
+  /d  Directory symlink        /j  Directory junction
+  /w  All wildcard matches     /m  First wildcard match only
+  /c  Force clipboard sources  /n  Ignore the clipboard
+  /g  GUI conflict dialog      /o  Overwrite duplicates
+  /r  Rename duplicates (-N)   /s  Skip duplicates
+  /a  Admin-free: skip ops that need admin instead of elevating
 """
 
 
@@ -424,12 +413,19 @@ def _check_needs_admin(
 
 
 def _find_setup_exe(install_dir: str) -> str | None:
-    """Locate PasteAsSymlinkWin-setup.exe next to the tool or in a known location."""
+    """Locate PasteAsSymlinkWin-setup.exe (app subfolder) or in a known location."""
+    exe_dir = os.path.dirname(get_exe_path())
+    install_bases = (
+        install_dir,
+        os.path.dirname(exe_dir) if os.path.basename(exe_dir) == APP_DIR_NAME else exe_dir,
+    )
     candidates = [
-        os.path.join(install_dir, SETUP_EXE_NAME),
-        os.path.join(os.path.dirname(get_exe_path()), SETUP_EXE_NAME),
-        os.path.join(os.environ.get("LOCALAPPDATA", ""), BASENAME, SETUP_EXE_NAME),
-        os.path.join(os.environ.get("PROGRAMFILES", ""), BASENAME, SETUP_EXE_NAME),
+        os.path.join(base, APP_DIR_NAME, SETUP_EXE_NAME) for base in install_bases
+    ] + [
+        os.path.join(base, SETUP_EXE_NAME) for base in install_bases  # old flat layout
+    ] + [
+        os.path.join(os.environ.get("LOCALAPPDATA", ""), BASENAME, APP_DIR_NAME, SETUP_EXE_NAME),
+        os.path.join(os.environ.get("PROGRAMFILES", ""), BASENAME, APP_DIR_NAME, SETUP_EXE_NAME),
     ]
     for path in candidates:
         if path and os.path.isfile(path):
