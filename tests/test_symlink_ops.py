@@ -218,6 +218,28 @@ def test_terminal_menu_rename_all_after_single_choice(monkeypatch):
     }
 
 
+def test_terminal_menu_accepts_slash_prefixed_answers(monkeypatch):
+    """Flag muscle memory (/s) must not dead-end the prompt."""
+    answers = iter(["/o", "/r", "/s", "/n", "/a"])
+    monkeypatch.setattr(
+        "builtins.input", lambda prompt="": next(answers)
+    )
+    items = [
+        ("C:/src/a.txt", "C:/dest/a.txt", False),
+        ("C:/src/b.txt", "C:/dest/b.txt", False),
+        ("C:/src/c.txt", "C:/dest/c.txt", False),
+        ("C:/src/d.txt", "C:/dest/d.txt", False),
+        ("C:/src/e.txt", "C:/dest/e.txt", False),
+    ]
+    assert symlink_ops._terminal_menu(items) == {
+        "C:/dest/a.txt": "overwrite",
+        "C:/dest/b.txt": "rename",
+        "C:/dest/c.txt": "skip",
+        "C:/dest/d.txt": "rename",
+        "C:/dest/e.txt": "rename",
+    }
+
+
 def test_process_links_conflict_action_overwrite(tmp_path):
     """With a preselected conflict action the run never asks: the existing
     destination file is replaced."""

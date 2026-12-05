@@ -404,6 +404,27 @@ class TestConflictHandoff:
         assert asked == [(str(tmp_path / "dupe.txt"), str(dest / "dupe.txt"), False)]
         assert f"/conflict:overwrite|{dest / 'dupe.txt'}" in forced_uac
 
+    def test_preselected_conflict_action_never_asks_in_terminal(
+        self, monkeypatch, tmp_path
+    ):
+        """/o /r /s are automation flags: the run never asks anywhere."""
+        dest, captured = self._setup(monkeypatch, tmp_path)
+        monkeypatch.setattr(
+            sys, "argv", ["PasteAsSymlinkWin", "/f", "/j", "/s", str(dest)]
+        )
+        monkeypatch.setattr(mainmod, "is_admin", lambda: False)
+        monkeypatch.setattr(mainmod, "_interactive_terminal", lambda: True)
+        asked = []
+        monkeypatch.setattr(mainmod, "_terminal_menu", lambda items: asked.append(items))
+        opened = []
+        monkeypatch.setattr(mainmod, "ConflictDialog", lambda items: opened.append(items))
+        with pytest.raises(SystemExit):
+            mainmod._main_impl()
+
+        assert asked == [] and opened == []
+        assert "/s" in captured
+        assert not any(a.startswith("/conflict:") for a in captured)
+
     def test_child_applies_forwarded_conflict_resolutions(
         self, monkeypatch, tmp_path
     ):

@@ -440,7 +440,7 @@ def _terminal_menu(items: list[tuple[str, str, bool]]) -> dict[str, str]:
                     f"[{kind}] {os.path.basename(dst)} already exists at the"
                     " destination - [o]verwrite, [r]ename, [s]kip,"
                     " [a] skip all, [n] rename all? "
-                ).strip().lower()
+                ).strip().lower().lstrip("/")
             except (EOFError, KeyboardInterrupt):
                 print()
                 skip_rest = True

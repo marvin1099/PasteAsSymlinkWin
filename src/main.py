@@ -338,9 +338,14 @@ def _main_impl() -> int:
             # terminal or desktop the user answers in, while an elevated
             # child may run without either. GUI runs (/g) get the dialog,
             # interactive terminal runs get the terminal menu; anything
-            # else keeps the documented skip behavior.
+            # else keeps the documented skip behavior. Preselected actions
+            # (/o /r /s) are automation: the run never asks, in neither
+            # this process nor the elevated child.
             chosen: dict[str, str] | None = None
-            if parsed["gui"] or _interactive_terminal():
+            if (
+                (parsed["gui"] or _interactive_terminal())
+                and parsed["conflict"] is None
+            ):
                 handoff = find_conflicts(file_paths, folder_paths, dest_dir)
                 if handoff:
                     if parsed["gui"]:
