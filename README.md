@@ -148,16 +148,31 @@ not require that privilege; hard links instead require a writable destination
 and a same-volume source.
 
 When enabled, the installer registers an on-demand scheduled task to perform
-configured elevated operations without a UAC prompt on every paste. Before
-using that silent path, the caller must prove it can write to the destination.
-If the task is unavailable or that check cannot be verified, the app uses the
-normal UAC prompt instead. Silent elevation is limited to machine-protected
-installs under Program Files; its hidden launcher is stored beside the
-installed executable, not in a user-writable temporary directory. Setup reports
-task-registration failures and disables the task setting rather than claiming
-that prompt-free elevation is available. To support standard accounts, the
-installer grants local Users read/run rights to this task only; they cannot
-modify the task or its Program Files launcher.
+configured elevated operations without a UAC prompt on every paste. The task
+runs with S4U logon: it starts even when its administrator account is not
+logged on, stores no password, and its elevated child needs no desktop.
+Before using that silent path, the caller must prove it can write to the destination.
+For overwrite conflicts, the caller must also have permission to delete the
+existing item; otherwise the app asks for UAC consent instead of silently
+elevating the overwrite. Rename only needs permission to create in the
+destination directory. An inconclusive overwrite access check also falls back
+to UAC when the operation would otherwise use the task. If the task is
+unavailable, configured elevated operations use the normal UAC prompt instead.
+If Task Scheduler accepts a launch but the elevated process does not connect,
+the app falls back to UAC after a short timeout instead of leaving the terminal
+waiting.
+Operations that touch a network share - a UNC or mapped-drive destination,
+or a source on one - always use UAC: the S4U logon type grants no network
+credentials, so a silent task child could not access the share, while the
+UAC consent token keeps the user's share access. Detection covers local
+junctions and symlinks that resolve to a share, not just literal UNC paths.
+Silent elevation is limited to machine-protected installs under Program Files;
+its hidden launcher is stored beside the installed executable, not in a
+user-writable temporary directory. Setup reports task-registration failures
+and disables the task setting rather than claiming that prompt-free elevation
+is available. To support standard accounts, the installer grants local Users
+read/run rights to this task only; they cannot modify the task or its Program
+Files launcher.
 
 ## Build from source
 
