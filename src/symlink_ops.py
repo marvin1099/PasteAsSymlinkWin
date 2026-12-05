@@ -1,14 +1,19 @@
 """Symlink creation with conflict resolution (GUI dialog or terminal menu)."""
 
+import contextlib
 import ctypes
 import os
 import secrets
 import struct
 import sys
+import time
 from ctypes import wintypes
 
 PROBE_PREFIX = ".PasteAsSymlinkWin_probe_"
 PROBE_SUFFIX = ".tmp"
+# Age fallback for probes whose name carries no parseable PID (old-format
+# leftovers). PID-bearing probes are swept by liveness instead.
+STALE_PROBE_SECONDS = 3600.0
 
 # ── Win32 API bindings ──────────────────────────────────────────────────────
 # Direct API calls are ~26x faster than spawning cmd /c mklink per link
@@ -17,24 +22,38 @@ PROBE_SUFFIX = ".tmp"
 _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 
 _kernel32.CreateSymbolicLinkW.argtypes = [
-    wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD,
+    wintypes.LPCWSTR,
+    wintypes.LPCWSTR,
+    wintypes.DWORD,
 ]
 _kernel32.CreateSymbolicLinkW.restype = wintypes.BOOLEAN
 
 _kernel32.CreateHardLinkW.argtypes = [
-    wintypes.LPCWSTR, wintypes.LPCWSTR, ctypes.c_void_p,
+    wintypes.LPCWSTR,
+    wintypes.LPCWSTR,
+    ctypes.c_void_p,
 ]
 _kernel32.CreateHardLinkW.restype = wintypes.BOOLEAN
 
 _kernel32.CreateFileW.argtypes = [
-    wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
-    wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
+    wintypes.LPCWSTR,
+    wintypes.DWORD,
+    wintypes.DWORD,
+    ctypes.c_void_p,
+    wintypes.DWORD,
+    wintypes.DWORD,
+    ctypes.c_void_p,
 ]
 _kernel32.CreateFileW.restype = wintypes.HANDLE
 
 _kernel32.DeviceIoControl.argtypes = [
-    wintypes.HANDLE, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD,
-    ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD),
+    wintypes.HANDLE,
+    wintypes.DWORD,
+    ctypes.c_void_p,
+    wintypes.DWORD,
+    ctypes.c_void_p,
+    wintypes.DWORD,
+    ctypes.POINTER(wintypes.DWORD),
     ctypes.c_void_p,
 ]
 _kernel32.DeviceIoControl.restype = wintypes.BOOL
@@ -50,13 +69,33 @@ _kernel32.ProcessIdToSessionId.argtypes = [wintypes.DWORD, ctypes.POINTER(wintyp
 _kernel32.ProcessIdToSessionId.restype = wintypes.BOOL
 _kernel32.WTSGetActiveConsoleSessionId.restype = wintypes.DWORD
 
+_kernel32.SetFileAttributesW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD]
+_kernel32.SetFileAttributesW.restype = wintypes.BOOL
+
+_kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+_kernel32.OpenProcess.restype = wintypes.HANDLE
+_kernel32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+_kernel32.GetExitCodeProcess.restype = wintypes.BOOL
+
+FILE_ATTRIBUTE_HIDDEN = 0x2
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+STILL_ACTIVE = 259
+
 GENERIC_WRITE = 0x40000000
+DELETE_ACCESS = 0x00010000
+FILE_DELETE_CHILD = 0x00000040
+FILE_SHARE_ALL = 0x00000007
 OPEN_EXISTING = 3
 FILE_FLAG_OPEN_REPARSE_POINT = 0x00200000
 FILE_FLAG_BACKUP_SEMANTICS = 0x02000000
 FSCTL_SET_REPARSE_POINT = 0x000900A4
 IO_REPARSE_TAG_MOUNT_POINT = 0xA0000003
 INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
+ERROR_ACCESS_DENIED = 5
+ERROR_FILE_NOT_FOUND = 2
+ERROR_PATH_NOT_FOUND = 3
+ERROR_SHARING_VIOLATION = 32
+ERROR_INVALID_PARAMETER = 87
 
 _MAX_PATH = 260
 
@@ -101,24 +140,37 @@ def _junction(source: str, dest: str) -> bool:
     path_buffer = substitute + b"\x00\x00" + print_name + b"\x00\x00"
     mount_data = mount_header + path_buffer
 
-    reparse_buffer = struct.pack(
-        "<LHH", IO_REPARSE_TAG_MOUNT_POINT, len(mount_data), 0
-    ) + mount_data
+    reparse_buffer = (
+        struct.pack("<LHH", IO_REPARSE_TAG_MOUNT_POINT, len(mount_data), 0) + mount_data
+    )
 
     os.makedirs(dest, exist_ok=True)
     handle = _kernel32.CreateFileW(
-        dest, GENERIC_WRITE, 0, None, OPEN_EXISTING,
-        FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS, None,
+        dest,
+        GENERIC_WRITE,
+        0,
+        None,
+        OPEN_EXISTING,
+        FILE_FLAG_OPEN_REPARSE_POINT | FILE_FLAG_BACKUP_SEMANTICS,
+        None,
     )
-    if handle == INVALID_HANDLE_VALUE:
+    if handle is None or handle == INVALID_HANDLE_VALUE:
         return False
     try:
         buf = ctypes.create_string_buffer(reparse_buffer)
         returned = wintypes.DWORD(0)
-        return bool(_kernel32.DeviceIoControl(
-            handle, FSCTL_SET_REPARSE_POINT, buf, len(reparse_buffer),
-            None, 0, ctypes.byref(returned), None,
-        ))
+        return bool(
+            _kernel32.DeviceIoControl(
+                handle,
+                FSCTL_SET_REPARSE_POINT,
+                buf,
+                len(reparse_buffer),
+                None,
+                0,
+                ctypes.byref(returned),
+                None,
+            )
+        )
     finally:
         _kernel32.CloseHandle(handle)
 
@@ -149,6 +201,64 @@ def create_link(source: str, dest: str, flags: str) -> bool:
 create_symlink = create_link
 
 
+def _sweep_stale_probes(dest_dir: str) -> int:
+    """Delete probe files left behind by dead processes.
+
+    Every probe carries its creator's PID, so a sweep removes a probe as
+    soon as that process is gone - crash leftovers disappear on the next
+    paste into the directory, while a concurrent run's live probe (for
+    example one held while its conflict dialog waits) is never touched.
+    Probes without a parseable PID (old-format leftovers) fall back to the
+    ``STALE_PROBE_SECONDS`` age rule.
+
+    Returns the number of probes removed.
+    """
+    return remove_probe_files(dest_dir, older_than=STALE_PROBE_SECONDS)
+
+
+def _hide_file(path: str) -> None:
+    """Mark a probe file hidden; a failure never fails the probe itself."""
+    with contextlib.suppress(OSError):
+        _kernel32.SetFileAttributesW(path, FILE_ATTRIBUTE_HIDDEN)
+
+
+def _probe_pid(probe_name: str) -> int | None:
+    """Extract the creator PID from a probe file name, if present."""
+    inner = probe_name[len(PROBE_PREFIX) : -len(PROBE_SUFFIX)]
+    pid_part, sep, _rest = inner.partition("_")
+    if sep and pid_part.isdigit():
+        pid = int(pid_part)
+        if 0 < pid <= 0xFFFFFFFF:
+            return pid
+    return None
+
+
+def _process_alive(pid: int) -> bool:
+    """Check whether a process ID belongs to a running process.
+
+    A denied open still means the process exists (it just cannot be
+    queried from this token), so that counts as alive. An unreadable
+    exit code is treated as alive as well: never delete a live proof.
+    """
+    handle = _kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    if not handle:
+        try:
+            error = ctypes.get_last_error()
+            # Access denied means the process exists but is protected. Any
+            # other failure is uncertain too, so fail closed and keep the
+            # probe rather than risking deletion of a live proof.
+            return error != ERROR_INVALID_PARAMETER
+        except AttributeError:
+            return True
+    try:
+        code = wintypes.DWORD(0)
+        if _kernel32.GetExitCodeProcess(handle, ctypes.byref(code)):
+            return code.value == STILL_ACTIVE
+        return True
+    finally:
+        _kernel32.CloseHandle(handle)
+
+
 def create_write_probe(dest_dir: str) -> str | None:
     """Create a write-proof probe file inside ``dest_dir``.
 
@@ -156,6 +266,9 @@ def create_write_probe(dest_dir: str) -> str | None:
     the elevated process can verify it before acting. Because the file can
     only exist when the caller could genuinely write to the destination, a
     silent (task-scheduler) elevation is only safe when the probe verifies.
+
+    Stale probes from dead processes are swept first (see
+    ``_sweep_stale_probes``).
 
     Args:
         dest_dir: Directory to probe.
@@ -166,14 +279,84 @@ def create_write_probe(dest_dir: str) -> str | None:
     """
     if not dest_dir or not os.path.isdir(dest_dir):
         return None
+    _sweep_stale_probes(dest_dir)
+    pid = os.getpid()
     token = secrets.token_hex(8)
-    probe = os.path.join(dest_dir, f"{PROBE_PREFIX}{token}{PROBE_SUFFIX}")
+    probe = os.path.join(dest_dir, f"{PROBE_PREFIX}{pid}_{token}{PROBE_SUFFIX}")
     try:
         with open(probe, "w", encoding="utf-8") as f:
-            f.write(token)
+            # The content must equal the name-embedded string so that
+            # verify_write_probe can bind file and name.
+            f.write(f"{pid}_{token}")
+        _hide_file(probe)
         return probe
     except OSError:
         return None
+
+
+def _try_open_access(path: str, desired_access: int, flags: int) -> tuple[bool, int | None]:
+    """Open a path for an access check without changing it."""
+    try:
+        handle = _kernel32.CreateFileW(
+            path,
+            desired_access,
+            FILE_SHARE_ALL,
+            None,
+            OPEN_EXISTING,
+            flags,
+            None,
+        )
+    except Exception:
+        return False, None
+
+    if handle == INVALID_HANDLE_VALUE:
+        try:
+            return False, ctypes.get_last_error()
+        except AttributeError:
+            return False, None
+
+    _kernel32.CloseHandle(handle)
+    return True, 0
+
+
+def check_delete_access(path: str) -> bool | None:
+    """Check whether the current token can delete an existing path.
+
+    Windows permits deletion either through DELETE access on the object or
+    FILE_DELETE_CHILD access on its parent. The target is opened as a
+    reparse point so checking a symlink/junction never checks its target.
+
+    Returns True when either access route is available, False when both are
+    explicitly denied, and None when the check failed for another reason
+    (for example, a sharing violation). A non-permission failure should not
+    be mistaken for an ACL denial that UAC can fix.
+    """
+    if not path or not os.path.lexists(path):
+        return True
+
+    target_flags = FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT
+    target_allowed, target_error = _try_open_access(path, DELETE_ACCESS, target_flags)
+    if target_allowed:
+        return True
+
+    parent = os.path.dirname(os.path.abspath(path))
+    parent_allowed, parent_error = _try_open_access(
+        parent, FILE_DELETE_CHILD, FILE_FLAG_BACKUP_SEMANTICS
+    )
+    if parent_allowed:
+        return True
+
+    # A missing destination means there is no existing object to delete.
+    if target_error in (ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND):
+        return True
+
+    if target_error == ERROR_ACCESS_DENIED and parent_error == ERROR_ACCESS_DENIED:
+        return False
+
+    # In particular, UAC cannot repair a sharing violation.
+    if ERROR_SHARING_VIOLATION in (target_error, parent_error):
+        return None
+    return None
 
 
 def verify_write_probe(dest_dir: str, probe_path: str) -> bool:
@@ -189,15 +372,9 @@ def verify_write_probe(dest_dir: str, probe_path: str) -> bool:
         dest_dir: The destination directory that must contain the probe.
         probe_path: Full path of the probe to verify.
     """
-    if not dest_dir or not probe_path:
-        return False
-    if os.path.normcase(os.path.dirname(probe_path)) != os.path.normcase(
-        os.path.normpath(dest_dir)
-    ):
+    if not probe_in_dest(dest_dir, probe_path):
         return False
     name = os.path.basename(probe_path)
-    if not (name.startswith(PROBE_PREFIX) and name.endswith(PROBE_SUFFIX)):
-        return False
     token = name[len(PROBE_PREFIX) : -len(PROBE_SUFFIX)]
     try:
         with open(probe_path, encoding="utf-8") as f:
@@ -209,11 +386,63 @@ def verify_write_probe(dest_dir: str, probe_path: str) -> bool:
         return False
 
 
-def remove_probe_files(dest_dir: str) -> int:
-    """Remove leftover probe files in ``dest_dir`` (crash cleanup).
+def probe_in_dest(dest_dir: str, probe_path: str) -> bool:
+    """Check whether ``probe_path`` is a well-formed probe inside ``dest_dir``.
+
+    Cleanup must be as picky as verification: a forged ``/probe:`` argument
+    must never make the elevated process delete an arbitrary file, only a
+    probe-shaped file directly inside the destination it operates on.
+    """
+    if not dest_dir or not probe_path:
+        return False
+    probe_parent = os.path.normcase(os.path.normpath(os.path.abspath(os.path.dirname(probe_path))))
+    expected_parent = os.path.normcase(os.path.normpath(os.path.abspath(dest_dir)))
+    if probe_parent != expected_parent:
+        return False
+    name = os.path.basename(probe_path)
+    return name.startswith(PROBE_PREFIX) and name.endswith(PROBE_SUFFIX)
+
+
+def remove_probe(probe_path: str, *, expected_pid: int | None = None) -> bool:
+    """Remove one probe file by its exact path (own-probe cleanup).
+
+    Callers must use this for the probe their own invocation created.
+    Mass cleanup (``remove_probe_files``) would also delete a concurrent
+    invocation's live probe - for example one held while its conflict
+    dialog waits for an answer - which breaks that run's elevation proof.
+
+    Args:
+        probe_path: Full path of the probe to remove.
+        expected_pid: When supplied, remove only a probe whose filename
+            records this creator PID. Used by elevation cleanup so an
+            untrusted ``/probe:`` argument cannot select another file.
+
+    Returns:
+        True when the file existed and was removed.
+    """
+    if not probe_path or not os.path.isfile(probe_path):
+        return False
+    if expected_pid is not None and _probe_pid(os.path.basename(probe_path)) != expected_pid:
+        return False
+    try:
+        os.remove(probe_path)
+        return True
+    except OSError:
+        return False
+
+
+def remove_probe_files(dest_dir: str, older_than: float | None = None) -> int:
+    """Remove probe files in ``dest_dir``.
+
+    Probes whose creator's process is still alive are never removed,
+    regardless of age: a concurrent invocation's live proof must survive
+    cleanup (``older_than=None`` included - that mode is for tests).
 
     Args:
         dest_dir: Directory to scan.
+        older_than: Age rule for probes without a parseable creator PID:
+            only probes at least this many seconds old are removed; None
+            removes every unparseable probe.
 
     Returns:
         Number of probe files removed.
@@ -222,13 +451,22 @@ def remove_probe_files(dest_dir: str) -> int:
         return 0
     removed = 0
     try:
+        now = time.time()
         for name in os.listdir(dest_dir):
-            if name.startswith(PROBE_PREFIX) and name.endswith(PROBE_SUFFIX):
-                try:
-                    os.remove(os.path.join(dest_dir, name))
-                    removed += 1
-                except OSError:
-                    pass
+            if not (name.startswith(PROBE_PREFIX) and name.endswith(PROBE_SUFFIX)):
+                continue
+            path = os.path.join(dest_dir, name)
+            try:
+                pid = _probe_pid(name)
+                if pid is not None:
+                    if _process_alive(pid):
+                        continue
+                elif older_than is not None and now - os.path.getmtime(path) <= older_than:
+                    continue
+                os.remove(path)
+                removed += 1
+            except OSError:
+                pass
     except OSError:
         pass
     return removed
@@ -263,7 +501,10 @@ class ConflictDialog:
         import tkinter as tk  # lazy: only loaded when conflicts actually occur
 
         self._tk = tk
-        self.items = items
+        # Never mutate the caller's list: _choose() pops answered items, and
+        # callers (the delegating parent) iterate the list afterwards to
+        # forward the choices to the elevated child.
+        self.items = list(items)
         self.results: dict[str, str] = {}
         self.apply_to_all = False
 
@@ -294,8 +535,10 @@ class ConflictDialog:
         scrollbar.pack(side="right", fill="y")
 
         self.listbox = tk.Listbox(
-            list_frame, yscrollcommand=scrollbar.set,
-            font=("Consolas", 9), selectmode="single",
+            list_frame,
+            yscrollcommand=scrollbar.set,
+            font=("Consolas", 9),
+            selectmode="single",
         )
         self.listbox.pack(fill="both", expand=True)
         scrollbar.config(command=self.listbox.yview)
@@ -328,12 +571,16 @@ class ConflictDialog:
             ("Skip", self.SKIP),
         ):
             tk.Button(
-                btn_frame, text=label, width=14,
+                btn_frame,
+                text=label,
+                width=14,
                 command=lambda a=action: self._choose(a),
             ).pack(side="left", padx=(0, 4) if label == "Overwrite" else 4)
 
         self.status_label = tk.Label(
-            btn_frame, text=f"1 / {len(self.items)} resolved", fg="gray",
+            btn_frame,
+            text=f"1 / {len(self.items)} resolved",
+            fg="gray",
         )
         self.status_label.pack(side="right")
 
@@ -436,11 +683,16 @@ def _terminal_menu(items: list[tuple[str, str, bool]]) -> dict[str, str]:
         kind = "folder" if is_dir else "file"
         while True:
             try:
-                answer = input(
-                    f"[{kind}] {os.path.basename(dst)} already exists at the"
-                    " destination - [o]verwrite, [r]ename, [s]kip,"
-                    " [a] skip all, [n] rename all? "
-                ).strip().lower().lstrip("/")
+                answer = (
+                    input(
+                        f"[{kind}] {os.path.basename(dst)} already exists at the"
+                        " destination - [o]verwrite, [r]ename, [s]kip,"
+                        " [a] skip all, [n] rename all? "
+                    )
+                    .strip()
+                    .lower()
+                    .lstrip("/")
+                )
             except (EOFError, KeyboardInterrupt):
                 print()
                 skip_rest = True
